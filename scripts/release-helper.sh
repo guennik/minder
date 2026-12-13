@@ -437,7 +437,7 @@ cmd_rpm() {
 	[ -z "${distro_tag}" ] && distro_tag="${tag_default}"
 
 	for sp in "${specs[@]}"; do
-		rpmbuild --define "_topdir ${tmp_rpm}" "${build_flag}" "${sp}"
+		rpmbuild --define "_topdir ${tmp_rpm}" --define "minder_version ${pkg_ver}" "${build_flag}" "${sp}"
 	done
 
 	while IFS= read -r -d '' rpmf; do

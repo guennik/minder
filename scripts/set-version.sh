@@ -84,30 +84,4 @@ NR == 1 {
 cat "${tmp_chg}" > "${ROOT_DIR}/debian/changelog"
 rm -f "${tmp_chg}"
 
-# openSUSE OBS _service & specs
-rewrite_sed "s|(<param name=\"versionformat\">)[^<]+(</param>)|\\1${PKG_VER}\\2|" \
-	"${ROOT_DIR}/src-rpm/opensuse/_service"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/opensuse/minder-kmp.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/opensuse/minder-dkms.spec"
-
-# ALT Linux specs
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/altlinux/kernel-source-minder.spec"
-rewrite_sed "s/^(%define module_version[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/altlinux/kernel-modules-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/altlinux/minder-dkms.spec"
-
-# PCLinuxOS, Mandriva-family & Generic RPM specs
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/pclinuxos/dkms-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/mandriva-family/dkms-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/generic/minder-dkms.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
-	"${ROOT_DIR}/src-rpm/generic/minder-source.spec"
-
 echo "Synchronized Minder version: ${OLD_VER} -> ${NEW_VER} (package version: ${PKG_VER})"

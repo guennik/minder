@@ -1,10 +1,11 @@
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
 %define dkms_name minder
 %define _dkms_src %{_usrsrc}/%{dkms_name}-%{version}
 
 Name:           minder-dkms
-Version:        2.0.0
+Version:        %{minder_version}
 Release:        0
-Summary:        C++17 clean-room Android Binder IPC kernel module (openSUSE DKMS)
+Summary:        Portable Android Binder IPC kernel module (openSUSE DKMS)
 License:        GPL-2.0-only
 Group:          System/Kernel
 URL:            https://github.com/jimedranddotorg/minder
@@ -21,8 +22,9 @@ Conflicts:      binder-dkms
 Obsoletes:      anbox-modules-dkms < 2.0
 
 %description
-DKMS raw source package for the Minder C++17 Binder IPC Linux kernel module
-(minder.ko with MODULE_ALIAS("binder_linux")), targeting Linux 6.1 through 7.3+.
+DKMS source package for Minder, a portable out-of-tree Android Binder IPC
+kernel driver built around a self-contained C++17 core and a C11 Linux Kernel
+PAL (builds minder.ko with MODULE_ALIAS("binder_linux")).
 
 %prep
 %autosetup -n minder-%{version}

@@ -1,6 +1,7 @@
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
 %define module_name minder
 %define module_dir  kernel-source-%module_name-%module_version
-%define module_version 2.0.0
+%define module_version %{minder_version}
 %define kmod_dir    /lib/modules/%kversion-%flavour-%krelease
 %define kbuild_dir  /usr/src/linux-%kversion-%flavour-%krelease
 %define kernel_srcdir %{?kernel_src:%kernel_src}%{!?kernel_src:%_usrsrc/kernel/sources}
@@ -8,7 +9,7 @@
 Name:           kernel-modules-%module_name-%flavour
 Version:        %module_version
 Release:        alt1.%kcode
-Summary:        Minder C++17 Binder IPC kernel module for %flavour
+Summary:        Portable Android Binder IPC kernel module for %flavour
 License:        GPL-2.0-only
 Group:          System/Kernel and hardware
 URL:            https://github.com/jimedranddotorg/minder
@@ -25,7 +26,7 @@ Provides:       kmod(binder_linux.ko)
 Conflicts:      kernel-modules-anbox-%flavour
 
 %description
-Compiled Minder C++17 Binder IPC kernel module (minder.ko with alias
+Compiled Minder Android Binder IPC kernel module (minder.ko with alias
 binder_linux) built against ALT Linux %flavour (%kversion-%krelease).
 
 %prep

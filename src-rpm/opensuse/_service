@@ -3,7 +3,7 @@
     <param name="scm">git</param>
     <param name="url">https://github.com/jimedranddotorg/minder.git</param>
     <param name="revision">main</param>
-    <param name="versionformat">2.0.0</param>
+    <param name="versionformat">%y%m%d.%h</param>
     <param name="filename">minder</param>
   </service>
   <service name="tar" mode="buildtime"/>

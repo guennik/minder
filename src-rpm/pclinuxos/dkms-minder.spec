@@ -1,10 +1,11 @@
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
 %define dkms_name minder
 %define _dkms_src %{_usrsrc}/%{dkms_name}-%{version}
 
 Name:           dkms-minder
-Version:        2.0.0
+Version:        %{minder_version}
 Release:        1pclos2026
-Summary:        Minder C++17 Binder IPC kernel module for PCLinuxOS (DKMS)
+Summary:        Portable Android Binder IPC kernel module for PCLinuxOS (DKMS)
 License:        GPL-2.0-only
 Group:          System/Kernel and hardware
 URL:            https://github.com/jimedranddotorg/minder
@@ -21,10 +22,10 @@ Conflicts:      anbox-modules-dkms
 Conflicts:      binder-dkms
 
 %description
-PCLinuxOS SysVinit-compatible DKMS source package for Minder, a clean-room
-freestanding C++17 Binder IPC engine derived from Linux 7.3.7 binder paired
-with a pure C11 Linux Kernel PAL (builds minder.ko with alias binder_linux).
-Uses /etc/modprobe.preload.d/minder and udev permissions for SysVinit boots.
+PCLinuxOS SysVinit-compatible DKMS source package for Minder, a portable
+out-of-tree Android Binder IPC kernel driver with a freestanding C++17 core and
+a C11 Linux Kernel PAL (builds minder.ko with alias binder_linux). Uses
+/etc/modprobe.preload.d/minder and udev permissions for SysVinit boots.
 
 %prep
 %setup -q -n minder-%{version}

@@ -6,10 +6,12 @@
 # This file is licensed under GPL-2.0-only.
 #
 
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
+
 Name:           minder-kmp
-Version:        2.0.0
+Version:        %{minder_version}
 Release:        0
-Summary:        C++17 clean-room Android Binder IPC kernel module (openSUSE KMP)
+Summary:        Portable Android Binder IPC kernel module (openSUSE KMP)
 License:        GPL-2.0-only
 Group:          System/Kernel
 URL:            https://github.com/jimedranddotorg/minder
@@ -25,10 +27,9 @@ Supplements:    packageand(anbox:kernel-default)
 %kernel_module_package -p %{SOURCE1}
 
 %description
-Minder is a soft-fork of anbox-modules replacing the legacy binder implementation
-with a freestanding C++17 Binder IPC engine derived from Linux 7.3.7 binder,
-packaged with a thin C11 Linux Kernel Platform Abstraction Layer (minder.ko,
-alias binder_linux).
+Minder is a portable, out-of-tree Android Binder IPC kernel driver built around
+a self-contained C++17 core and a thin C11 Linux Kernel Platform Abstraction
+Layer (builds minder.ko with MODULE_ALIAS("binder_linux")).
 
 %prep
 %autosetup -n minder-%{version}

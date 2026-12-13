@@ -297,7 +297,7 @@ jobs:
                 tmp_alt=\"\$(mktemp -d)\"
                 mkdir -p \"\${tmp_alt}/\"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
                 cp -f \"dist/minder-${MINDER_PKG_VER}.tar.gz\" \"\${tmp_alt}/SOURCES/\"
-                rpmbuild --define \"_topdir \${tmp_alt}\" -bs \
+                rpmbuild --define \"_topdir \${tmp_alt}\" --define \"minder_version ${MINDER_PKG_VER}\" -bs \
                   --define \"flavour un-def\" --define \"kversion 6.12.0\" \
                   --define \"krelease alt1\" --define \"kcode 396288\" \
                   src-rpm/altlinux/kernel-modules-minder.spec

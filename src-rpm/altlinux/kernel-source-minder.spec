@@ -1,10 +1,11 @@
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
 %define module_name minder
 %define kernel_srcdir %{?kernel_src:%kernel_src}%{!?kernel_src:%_usrsrc/kernel/sources}
 
 Name:           kernel-source-%module_name
-Version:        2.0.0
+Version:        %{minder_version}
 Release:        alt1
-Summary:        Minder C++17 Binder IPC kernel module sources
+Summary:        Portable Android Binder IPC kernel module sources
 License:        GPL-2.0-only
 Group:          Development/Kernel
 URL:            https://github.com/jimedranddotorg/minder
@@ -16,8 +17,8 @@ BuildRequires:  bzip2
 Provides:       kernel-source-binder = %version-%release
 
 %description
-Clean-room freestanding C++17 Binder IPC engine derived from Linux 7.3.7 binder
-together with the pure C11 Linux Kernel Platform Abstraction Layer (PAL).
+Minder is a portable, out-of-tree Android Binder IPC kernel driver built around
+a freestanding C++17 core and a C11 Linux Kernel Platform Abstraction Layer.
 This package provides the raw source tarball formatted for ALT Linux
 rpm-build-kernel module builds.
 

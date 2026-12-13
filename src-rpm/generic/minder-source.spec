@@ -1,7 +1,9 @@
+%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
+
 Name:           minder-source
-Version:        2.0.0
+Version:        %{minder_version}
 Release:        1
-Summary:        Minder C++17 Binder IPC raw kernel module & cross-OS sources
+Summary:        Portable Android Binder IPC raw kernel module & cross-OS sources
 License:        GPL-2.0-only
 Group:          Development/System
 URL:            https://github.com/jimedranddotorg/minder
@@ -9,12 +11,12 @@ Source0:        minder-%{version}.tar.gz
 BuildArch:      noarch
 
 %description
-Self-contained raw source tree for Minder, a clean-room freestanding C++17
-Binder IPC core derived from Linux 7.3.7 binder together with C11 Platform
-Abstraction Layers for Linux and BSD kernels, host verification tests, and
-packaging definitions. Installs cleanly into %{_usrsrc}/minder-%{version} for
-manual Kbuild compilation, cross-compilation, or custom DKMS/kernel integration
-with no DKMS runtime dependency.
+Self-contained raw source tree for Minder, a portable out-of-tree Android
+Binder IPC driver with a freestanding C++17 core, C11 Platform Abstraction
+Layers for Linux and BSD kernels, host verification tests, and packaging
+definitions. Installs cleanly into %{_usrsrc}/minder-%{version} for manual
+Kbuild compilation, cross-compilation, or custom DKMS/kernel integration with
+no DKMS runtime dependency.
 
 %prep
 %setup -q -n minder-%{version}

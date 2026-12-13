@@ -1,15 +1,19 @@
 # Minder on Mageia, OpenMandriva Lx, and ROSA Linux
 
-This packaging targets Mandriva-lineage distributions using `dkms-minder.spec`
-(safe `%{?mkrel:...}` release macro and automatic macro fallbacks).
+This packaging targets Mandriva-lineage distributions using `dkms-minder.spec` (safe `%{?mkrel:...}` release macro and automatic macro fallbacks).
 
 ## Preparing the Tarball
 
 ```sh
-./scripts/make-source-tarball.sh 2.0.0
+VER="$(./scripts/release-helper.sh rolling-version)"
+PKG_VER="${VER//-/.}"
+./scripts/set-version.sh "${VER}"
+./scripts/make-source-tarball.sh "${PKG_VER}"
 mkdir -p ~/rpmbuild/SOURCES
-cp dist/minder-2.0.0.tar.gz ~/rpmbuild/SOURCES/
+cp "dist/minder-${PKG_VER}.tar.gz" ~/rpmbuild/SOURCES/
 ```
+
+Or build the RPM/SRPM directly via `./scripts/release-helper.sh rpm mandriva-family dist`.
 
 ## Mageia
 
@@ -21,13 +25,10 @@ sudo dnf install ~/rpmbuild/RPMS/noarch/dkms-minder-*.noarch.rpm
 
 ## OpenMandriva Lx (GCC or Clang Kernels)
 
-OpenMandriva ships Clang-built kernels (`kernel-desktop` with `CONFIG_CC_IS_CLANG=y`)
-as well as GCC kernels. `Kbuild` auto-detects `CONFIG_CC_IS_CLANG` in
-`${kernel_source_dir}/.config`:
+OpenMandriva ships Clang-built kernels (`kernel-desktop` with `CONFIG_CC_IS_CLANG=y`) as well as GCC kernels. `Kbuild` auto-detects `CONFIG_CC_IS_CLANG` in `${kernel_source_dir}/.config`:
 
-- **Clang-built kernels:** ensure `clang` (provides `clang++`) is installed alongside
-  `kernel-desktop-devel` and `dkms`.
-- **GCC-built kernels:** install `gcc-c++`, `kernel-desktop-devel`, `dkms`.
+- **Clang-built kernels:** install `clang` (provides `clang++`) alongside `kernel-desktop-devel` and `dkms`.
+- **GCC-built kernels:** install `gcc-c++`, `kernel-desktop-devel`, and `dkms`.
 
 ```sh
 sudo dnf install dkms clang gcc-c++ kernel-desktop-devel rpm-build
