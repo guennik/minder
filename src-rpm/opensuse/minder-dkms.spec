@@ -1,7 +1,7 @@
 #
-# spec file for package minder-dkms (openSUSE / SUSE DKMS)
+# spec file for package minder-dkms
 #
-# Copyright (c) 2026 Minder contributors
+# Copyright (c) 2026 James Ed Randson <jimedrand@disroot.org>
 #
 # This file is licensed under GPL-2.0-only.
 #
