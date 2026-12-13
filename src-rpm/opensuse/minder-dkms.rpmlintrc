@@ -1,0 +1,4 @@
+# rpmlint waivers for minder-dkms (DKMS ships kernel module sources in /usr/src by design)
+addFilter("devel-file-in-non-devel-package")
+addFilter("devel-dependency")
+addFilter("filelist-forbidden-fhs23")

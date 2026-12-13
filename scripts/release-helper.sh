@@ -354,6 +354,7 @@ cmd_rpm() {
 			tag_default="generic"
 			;;
 		opensuse-dkms)
+			cp -f "${ROOT_DIR}/src-rpm/opensuse/minder-dkms.rpmlintrc" "${tmp_rpm}/SOURCES/"
 			specs=("${ROOT_DIR}/src-rpm/opensuse/minder-dkms.spec")
 			tag_default="opensuse"
 			;;
@@ -382,7 +383,9 @@ cmd_rpm() {
 	[ -z "${distro_tag}" ] && distro_tag="${tag_default}"
 
 	for sp in "${specs[@]}"; do
-		rpmbuild --define "_topdir ${tmp_rpm}" --define "minder_version ${pkg_ver}" "${build_flag}" "${sp}"
+		local staged_spec="${tmp_rpm}/SPECS/$(basename "${sp}")"
+		sed -E "s/^(Version:[[:space:]]+)0$/\\1${pkg_ver}/" "${sp}" > "${staged_spec}"
+		rpmbuild --define "_topdir ${tmp_rpm}" --define "minder_version ${pkg_ver}" "${build_flag}" "${staged_spec}"
 	done
 
 	while IFS= read -r -d '' rpmf; do

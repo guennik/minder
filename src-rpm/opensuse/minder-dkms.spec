@@ -1,24 +1,25 @@
 #
 # spec file for package minder-dkms
 #
-# Copyright (c) 2026 James Ed Randson <jimedrand@disroot.org>
+# Copyright (c) 2026 James "Jim" Ed Randson <jimedrand@disroot.org>
 #
 # This file is licensed under GPL-2.0-only.
 #
 
-%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
 %define dkms_name minder
 %define _dkms_src %{_usrsrc}/%{dkms_name}-%{version}
 
 Name:           minder-dkms
-Version:        %{minder_version}
+Version:        0
 Release:        0
 Summary:        Portable Android Binder IPC kernel module (openSUSE DKMS)
 License:        GPL-2.0-only
 Group:          System/Kernel
 URL:            https://github.com/jimedranddotorg/minder
 Source0:        minder-%{version}.tar.gz
+Source1:        minder-dkms.rpmlintrc
 BuildArch:      noarch
+BuildRequires:  systemd-rpm-macros
 Requires:       dkms
 Requires:       gcc-c++
 Requires:       kernel-devel
@@ -28,15 +29,15 @@ Provides:       binder-dkms = %{version}
 Provides:       kmod(binder_linux.ko)
 Conflicts:      anbox-kmp
 Conflicts:      anbox-modules-dkms
+Conflicts:      binder-dkms
 Conflicts:      binder-kmp
 Conflicts:      binder-kmp-default
 Conflicts:      binder-kmp-longterm
-Conflicts:      binder-dkms
 Conflicts:      minder-kmp
 Conflicts:      minder-kmp-default
 Conflicts:      minder-kmp-longterm
 Obsoletes:      anbox-modules-dkms < %{version}
-BuildRequires:  systemd-rpm-macros
+Obsoletes:      binder-dkms < %{version}
 %{?systemd_requires}
 
 %description
@@ -69,7 +70,7 @@ MAKE[0]="make KDIR=${kernel_source_dir} modules"
 CLEAN="make KDIR=${kernel_source_dir} clean"
 EOF
 
-mkdir -p "%{buildroot}%{_libexecdir}/dkms"
+install -d -m 0755 "%{buildroot}%{_libexecdir}/dkms"
 cat > "%{buildroot}%{_libexecdir}/dkms/minder-dkms-rebuild" << 'EOFSCRIPT'
 #!/bin/bash
 
@@ -96,7 +97,7 @@ exit 0
 EOFSCRIPT
 chmod 0755 "%{buildroot}%{_libexecdir}/dkms/minder-dkms-rebuild"
 
-mkdir -p "%{buildroot}%{_unitdir}"
+install -d -m 0755 "%{buildroot}%{_unitdir}"
 cat > "%{buildroot}%{_unitdir}/minder-dkms-rebuild.service" << 'EOFSERVICE'
 [Unit]
 Description=Rebuild minder-dkms DKMS module for running kernel
@@ -126,7 +127,7 @@ if [ -x /usr/sbin/dkms ] || [ -x /usr/bin/dkms ]; then
         fi
     done
 fi
-%{?service_add_pre:%service_add_pre minder-dkms-rebuild.service}
+%service_add_pre minder-dkms-rebuild.service
 
 %post
 if [ -x /usr/sbin/dkms ] || [ -x /usr/bin/dkms ]; then
@@ -152,7 +153,7 @@ if [ -x /usr/bin/udevadm ]; then
     udevadm trigger --subsystem-match=misc 2>/dev/null || true
 fi
 
-%{?service_add_post:%service_add_post minder-dkms-rebuild.service}
+%service_add_post minder-dkms-rebuild.service
 
 if lsmod | grep -q '^minder\b'; then
     modprobe -r minder 2>/dev/null || true
@@ -168,9 +169,8 @@ if [ "$1" = "0" ]; then
     if [ -x /usr/sbin/dkms ] || [ -x /usr/bin/dkms ]; then
         dkms remove -m %{dkms_name} -v %{version} --all --rpm_safe_upgrade 2>/dev/null || true
     fi
-
-    %{?service_del_preun:%service_del_preun minder-dkms-rebuild.service}
 fi
+%service_del_preun minder-dkms-rebuild.service
 
 %postun
 if [ "$1" = "0" ]; then
@@ -190,7 +190,7 @@ if [ "$1" = "0" ]; then
         done
     fi
 fi
-%{?service_del_postun:%service_del_postun minder-dkms-rebuild.service}
+%service_del_postun minder-dkms-rebuild.service
 
 %posttrans
 if [ -x /usr/sbin/dkms ] || [ -x /usr/bin/dkms ]; then
@@ -211,5 +211,3 @@ fi
 %{_udevrulesdir}/99-minder.rules
 
 %changelog
-* Sat Dec 05 2026 James Ed Randson <jimedrand@disroot.org> - 2.0.0-0
-- Initial Minder openSUSE DKMS package

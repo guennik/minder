@@ -3,7 +3,9 @@
     <param name="scm">git</param>
     <param name="url">https://github.com/jimedranddotorg/minder.git</param>
     <param name="revision">main</param>
-    <param name="versionformat">%y%m%d.%h</param>
+    <param name="versionformat">%cs.%h</param>
+    <param name="versionrewrite-pattern">20([0-9]{2})-([0-9]{2})-([0-9]{2})\.(.*)</param>
+    <param name="versionrewrite-replacement">\1\2\3.\4</param>
     <param name="filename">minder</param>
   </service>
   <service name="tar" mode="buildtime"/>

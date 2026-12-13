@@ -1,0 +1,11 @@
+-------------------------------------------------------------------
+Sun Dec 13 18:00:00 UTC 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
+
+- Add ExclusiveArch: x86_64 aarch64
+- Move changelog to minder-kmp.changes and standardize OBS packaging
+- Supersedes retired binder-kmp via minder-kmp-preamble Obsoletes/Provides
+
+-------------------------------------------------------------------
+Sat Dec 05 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
+
+- Initial Minder KMP release replacing legacy binder-kmp/anbox-kmp with C++17 Binder IPC

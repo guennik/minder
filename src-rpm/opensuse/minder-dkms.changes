@@ -1,0 +1,11 @@
+-------------------------------------------------------------------
+Sun Dec 13 18:00:00 UTC 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
+
+- Add Obsoletes: binder-dkms < %{version} to supersede retired binder-dkms
+- Fix obs_scm versionformat (%cs.%h -> YYMMDD.<hash>)
+- Move changelog to minder-dkms.changes and standardize openSUSE packaging
+
+-------------------------------------------------------------------
+Sat Dec 05 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
+
+- Initial Minder DKMS package replacing legacy binder-dkms/anbox-modules-dkms

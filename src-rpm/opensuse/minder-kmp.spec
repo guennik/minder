@@ -1,7 +1,7 @@
 #
 # spec file for package minder-kmp
 #
-# Copyright (c) 2026 James Ed Randson <jimedrand@disroot.org>
+# Copyright (c) 2026 James "Jim" Ed Randson <jimedrand@disroot.org>
 #
 # This file is licensed under GPL-2.0-only.
 #
@@ -12,10 +12,8 @@
 %endif
 %endif
 
-%{!?minder_version:%global minder_version %(TZ=UTC git show -s --format=%%cd.%%H --date=format-local:%%y%%m%%d HEAD 2>/dev/null | cut -c1-13 | grep -E '^[0-9][0-9][0-9][0-9][0-9][0-9]\.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$' || ([ -r VERSION ] && tr -d '[:space:]' < VERSION | tr '-' '.' || echo 0))}
-
 Name:           minder-kmp
-Version:        %{minder_version}
+Version:        0
 Release:        0
 Summary:        Portable Android Binder IPC kernel module (openSUSE KMP)
 License:        GPL-2.0-only
@@ -24,7 +22,7 @@ URL:            https://github.com/jimedranddotorg/minder
 Source0:        minder-%{version}.tar.gz
 Source1:        minder-kmp-preamble
 Source2:        minder-kmp.rpmlintrc
-
+ExclusiveArch:  x86_64 aarch64
 BuildRequires:  %{kernel_module_package_buildreqs}
 BuildRequires:  gcc-c++
 BuildRequires:  kmod
@@ -83,5 +81,3 @@ install -D -m 0644 source/config/99-minder.rules "%{buildroot}%{_udevrulesdir}/9
 %{_udevrulesdir}/99-minder.rules
 
 %changelog
-* Sat Dec 05 2026 James Ed Randson <jimedrand@disroot.org> - 2.0.0-0
-- Initial Minder KMP release replacing legacy anbox-kmp with C++17 Binder IPC
