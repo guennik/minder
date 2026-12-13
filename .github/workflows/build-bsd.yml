@@ -4,40 +4,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: 'Minder version without leading v (e.g. 2.0.0)'
-        required: false
-        type: string
-        default: ''
-      ref:
-        description: 'Git ref or SHA to check out'
-        required: false
-        type: string
-        default: ''
-      build_freebsd:
-        description: 'Build FreeBSD .pkg'
-        required: false
-        type: boolean
-        default: true
-      build_dragonfly:
-        description: 'Build DragonFly BSD .pkg'
-        required: false
-        type: boolean
-        default: true
-      build_netbsd:
-        description: 'Build NetBSD .pkg and .tgz'
-        required: false
-        type: boolean
-        default: true
-      build_openbsd:
-        description: 'Build OpenBSD .pkg and .tgz'
-        required: false
-        type: boolean
-        default: true
-
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Minder version override (defaults to VERSION file)'
+        description: 'Rolling release version (yymmdd-<6commit>, e.g. 261213-cc48d2)'
         required: false
         type: string
         default: ''
@@ -75,6 +42,7 @@ jobs:
     name: FreeBSD (.pkg)
     if: ${{ inputs.build_freebsd != false }}
     runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:

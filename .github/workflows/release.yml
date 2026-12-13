@@ -3,28 +3,16 @@ name: Release
 on:
   push:
     tags:
-      - '[0-9]+.[0-9]+.[0-9]+'
-      - '[0-9]+.[0-9]+.[0-9]+-*'
+      - '[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
   workflow_dispatch:
     inputs:
-      release_number:
-        description: 'Release number without leading v (e.g. 2.0.0, 2.0.1). Leave blank to auto-bump via bump.'
+      version:
+        description: 'Optional rolling version override (yymmdd-<6commit>). Leave blank to compute from HEAD.'
         required: false
         type: string
         default: ''
-      bump:
-        description: 'Version mode when release_number is omitted (custom requires release_number)'
-        required: false
-        type: choice
-        options:
-          - custom
-          - patch
-          - minor
-          - major
-          - current
-        default: custom
-      commit_and_tag:
-        description: 'Sync version files, commit [skip ci] to branch, and push bare git tag'
+      create_tag:
+        description: 'Push annotated Git tag for this rolling release (no commit to main)'
         required: false
         type: boolean
         default: true
@@ -38,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      include_runner_and_distro_kmods:
+        description: 'Build runner (x86_64/arm64) and distro header kmod tarballs'
+        required: false
+        type: boolean
+        default: true
       include_gaming_kernels:
         description: 'Build CachyOS, XanMod, and Liquorix kmod tarballs'
         required: false
@@ -53,6 +46,11 @@ on:
         required: false
         type: boolean
         default: true
+      include_deb_and_rpm:
+        description: 'Build Debian (.deb/.dsc) and RPM/SRPM packages'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -65,6 +63,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.prep.outputs.version }}
+      pkg_version: ${{ steps.prep.outputs.pkg_version }}
       release_ref: ${{ steps.prep.outputs.release_ref }}
     steps:
       - uses: actions/checkout@v4
@@ -76,41 +75,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y g++ make xz-utils tar shellcheck
 
-      - name: Resolve release number, sync files, test & tag
+      - name: Resolve rolling version, verify & tag
         id: prep
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "tag" ]; then
             ver="${GITHUB_REF_NAME}"
-            ./scripts/release-helper.sh next-version --input "${ver}" >/dev/null
+            ./scripts/release-helper.sh rolling-version --input "${ver}" >/dev/null
           else
-            ver="$(./scripts/release-helper.sh next-version \
-              --bump "${{ inputs.bump || 'custom' }}" \
-              --input "${{ inputs.release_number || '' }}")"
+            ver="$(./scripts/release-helper.sh rolling-version --input "${{ inputs.version || '' }}")"
           fi
+
+          pkg_ver="${ver//-/.}"
+          release_ref="$(git rev-parse HEAD)"
 
           ./scripts/set-version.sh "${ver}"
           make test
           bash -n INSTALL.sh UNINSTALL.sh scripts/*.sh packaging/tarball/*.sh packaging/bsd/*.sh
           shellcheck INSTALL.sh UNINSTALL.sh scripts/*.sh packaging/tarball/*.sh packaging/bsd/*.sh
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.commit_and_tag }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.create_tag }}" = "true" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            if [ "${GITHUB_REF_TYPE:-branch}" = "branch" ] && [ -n "$(git status --porcelain)" ]; then
-              git add -A
-              git commit -m "chore(release): ${ver} [skip ci]"
-              git push origin "HEAD:${GITHUB_REF_NAME}"
-            fi
             if ! git rev-parse -q --verify "refs/tags/${ver}" >/dev/null; then
-              git tag -a "${ver}" -m "Minder ${ver}"
+              git tag -a "${ver}" "${release_ref}" -m "Minder ${ver}"
               git push origin "refs/tags/${ver}"
             fi
           fi
 
           ./scripts/release-helper.sh source "${ver}" out-source
           echo "version=${ver}" >> "${GITHUB_OUTPUT}"
-          echo "release_ref=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+          echo "pkg_version=${pkg_ver}" >> "${GITHUB_OUTPUT}"
+          echo "release_ref=${release_ref}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload raw source tarballs
         uses: actions/upload-artifact@v4
@@ -121,12 +117,13 @@ jobs:
   build-kmods:
     name: Build Prebuilt Hybrid Kernel Module Tarballs
     needs: prepare-source
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_runner_and_distro_kmods || inputs.include_gaming_kernels || inputs.include_upstream_multiarch }}
     uses: ./.github/workflows/build-kmod.yml
     with:
       version: ${{ needs.prepare-source.outputs.version }}
       ref: ${{ needs.prepare-source.outputs.release_ref }}
-      build_runner_kernels: true
-      build_distro_containers: true
+      build_runner_kernels: ${{ github.event_name != 'workflow_dispatch' || inputs.include_runner_and_distro_kmods }}
+      build_distro_containers: ${{ github.event_name != 'workflow_dispatch' || inputs.include_runner_and_distro_kmods }}
       build_gaming_kernels: ${{ github.event_name != 'workflow_dispatch' || inputs.include_gaming_kernels }}
       build_upstream_multiarch: ${{ github.event_name != 'workflow_dispatch' || inputs.include_upstream_multiarch }}
 
@@ -142,6 +139,7 @@ jobs:
   build-deb:
     name: Build Debian / Ubuntu (.deb + .dsc)
     needs: prepare-source
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_deb_and_rpm }}
     runs-on: ubuntu-24.04
     container: debian:bookworm
     steps:
@@ -173,8 +171,10 @@ jobs:
   build-rpm:
     name: Build RPM (${{ matrix.name }})
     needs: prepare-source
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_deb_and_rpm }}
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
+    continue-on-error: ${{ matrix.soft_fail }}
     strategy:
       fail-fast: false
       matrix:
@@ -184,36 +184,43 @@ jobs:
             flavor: generic
             tag: generic
             srpm_only: false
+            soft_fail: false
           - name: opensuse-dkms
             image: opensuse/tumbleweed
             flavor: opensuse-dkms
             tag: opensuse
             srpm_only: false
+            soft_fail: false
           - name: opensuse-kmp
             image: opensuse/tumbleweed
             flavor: opensuse-kmp
             tag: opensuse
             srpm_only: false
+            soft_fail: true
           - name: altlinux
             image: registry.altlinux.org/alt/alt:sisyphus
             flavor: altlinux
             tag: altlinux
             srpm_only: false
+            soft_fail: true
           - name: pclinuxos
             image: rockylinux:9
             flavor: pclinuxos
             tag: ''
             srpm_only: false
+            soft_fail: true
           - name: mageia
             image: mageia:9
             flavor: mandriva-family
             tag: mageia
             srpm_only: false
+            soft_fail: true
           - name: openmandriva
             image: openmandriva/cooker
             flavor: mandriva-family
             tag: openmandriva
             srpm_only: false
+            soft_fail: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -247,6 +254,7 @@ jobs:
         run: |
           set -euo pipefail
           ver="${{ needs.prepare-source.outputs.version }}"
+          pkg_ver="${{ needs.prepare-source.outputs.pkg_version }}"
           ./scripts/set-version.sh "${ver}"
           extra_args=()
           [ -n "${{ matrix.tag }}" ] && extra_args+=(--distro-tag "${{ matrix.tag }}")
@@ -256,7 +264,7 @@ jobs:
           if [ "${{ matrix.name }}" = "altlinux" ]; then
             tmp_alt="$(mktemp -d)"
             mkdir -p "${tmp_alt}/"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-            cp -f "dist/minder-${ver}.tar.gz" "${tmp_alt}/SOURCES/"
+            cp -f "dist/minder-${pkg_ver}.tar.gz" "${tmp_alt}/SOURCES/"
             rpmbuild --define "_topdir ${tmp_alt}" -bs \
               --define 'flavour un-def' --define 'kversion 6.12.0' \
               --define 'krelease alt1' --define 'kcode 396288' \

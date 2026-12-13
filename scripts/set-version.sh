@@ -8,7 +8,10 @@ Usage: scripts/set-version.sh <version>
 Updates Minder version metadata across VERSION, DKMS, Linux module source,
 scripts, Debian packaging, and RPM spec files.
 
-<version> must NOT start with 'v' (example: 2.0.0).
+Supports rolling release versions (yymmdd-<6commit>, e.g. 261213-cc48d2)
+as well as semantic versions without a leading 'v' (e.g. 2.0.0).
+Package managers that disallow or split on '-' (DKMS, DEB, RPM) receive
+the sanitized package version with '-' mapped to '.' (e.g. 261213.cc48d2).
 EOF
 }
 
@@ -21,15 +24,17 @@ NEW_VER="$1"
 
 case "${NEW_VER}" in
 	v*|V*)
-		echo "error: version must not have a leading 'v' prefix (got '${NEW_VER}'; expected e.g. '2.0.0')" >&2
+		echo "error: version must not have a leading 'v' prefix (got '${NEW_VER}'; expected e.g. '261213-cc48d2')" >&2
 		exit 1
 		;;
 esac
 
-if [[ ! "${NEW_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-	echo "error: invalid semantic version '${NEW_VER}' (expected e.g. 2.0.0)" >&2
+if [[ ! "${NEW_VER}" =~ ^[0-9]{6}-[0-9a-f]{6}$ ]] && [[ ! "${NEW_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+	echo "error: invalid version '${NEW_VER}' (expected yymmdd-<6commit> e.g. 261213-cc48d2, or semver e.g. 2.0.0)" >&2
 	exit 1
 fi
+
+PKG_VER="${NEW_VER//-/.}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OLD_VER="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION" 2>/dev/null || echo '1.0.0')"
@@ -47,30 +52,30 @@ rewrite_sed() {
 printf '%s\n' "${NEW_VER}" > "${ROOT_DIR}/VERSION"
 
 # Core DKMS & kernel module metadata
-rewrite_sed "s/^(PACKAGE_VERSION=)\"[^\"]+\"/\\1\"${NEW_VER}\"/" \
+rewrite_sed "s/^(PACKAGE_VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
 	"${ROOT_DIR}/dkms.conf"
 rewrite_sed "s/^(MODULE_VERSION\()\"[^\"]+\"(\);)/\\1\"${NEW_VER}\"\\2/" \
 	"${ROOT_DIR}/pal/linux/module.c"
 
-# Shell scripts
-rewrite_sed "s/^(VERSION=)\"[^\"]+\"/\\1\"${NEW_VER}\"/" \
+# Shell scripts (INSTALL.sh / UNINSTALL.sh match dkms.conf PACKAGE_VERSION)
+rewrite_sed "s/^(VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
 	"${ROOT_DIR}/INSTALL.sh"
-rewrite_sed "s/^(VERSION=)\"[^\"]+\"/\\1\"${NEW_VER}\"/" \
+rewrite_sed "s/^(VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
 	"${ROOT_DIR}/UNINSTALL.sh"
 rewrite_sed "s/^(DEFAULT_VERSION=.*\|\| echo )[^)]+(\))/\\1${NEW_VER}\\2/" \
 	"${ROOT_DIR}/scripts/make-source-tarball.sh"
 
 # Debian packaging
-rewrite_sed "s/^(PACKAGE_VERSION=)\"[^\"]+\"/\\1\"${NEW_VER}\"/" \
+rewrite_sed "s/^(PACKAGE_VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
 	"${ROOT_DIR}/debian/dkms"
-rewrite_sed "s/minder-[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?/minder-${NEW_VER}/g" \
+rewrite_sed "s/minder-[0-9A-Za-z._-]+/minder-${PKG_VER}/g" \
 	"${ROOT_DIR}/debian/dirs"
-rewrite_sed "s/minder-[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?/minder-${NEW_VER}/g" \
+rewrite_sed "s/minder-[0-9A-Za-z._-]+/minder-${PKG_VER}/g" \
 	"${ROOT_DIR}/debian/install"
 
 # Update top changelog entry cleanly
 tmp_chg="$(mktemp)"
-awk -v ver="${NEW_VER}" '
+awk -v ver="${PKG_VER}" '
 NR == 1 {
 	sub(/^minder \([^)]+\)/, "minder (" ver "-1)")
 }
@@ -80,29 +85,29 @@ cat "${tmp_chg}" > "${ROOT_DIR}/debian/changelog"
 rm -f "${tmp_chg}"
 
 # openSUSE OBS _service & specs
-rewrite_sed "s|(<param name=\"versionformat\">)[^<]+(</param>)|\\1${NEW_VER}\\2|" \
+rewrite_sed "s|(<param name=\"versionformat\">)[^<]+(</param>)|\\1${PKG_VER}\\2|" \
 	"${ROOT_DIR}/src-rpm/opensuse/_service"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/opensuse/minder-kmp.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/opensuse/minder-dkms.spec"
 
 # ALT Linux specs
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/altlinux/kernel-source-minder.spec"
-rewrite_sed "s/^(%define module_version[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(%define module_version[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/altlinux/kernel-modules-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/altlinux/minder-dkms.spec"
 
 # PCLinuxOS, Mandriva-family & Generic RPM specs
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/pclinuxos/dkms-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/mandriva-family/dkms-minder.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/generic/minder-dkms.spec"
-rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${NEW_VER}/" \
+rewrite_sed "s/^(Version:[[:space:]]+)[^[:space:]]+/\\1${PKG_VER}/" \
 	"${ROOT_DIR}/src-rpm/generic/minder-source.spec"
 
-echo "Synchronized Minder version: ${OLD_VER} -> ${NEW_VER}"
+echo "Synchronized Minder version: ${OLD_VER} -> ${NEW_VER} (package version: ${PKG_VER})"

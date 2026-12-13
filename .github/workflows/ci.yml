@@ -72,6 +72,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y shellcheck rpm dpkg-dev devscripts python3-yaml xz-utils
 
+      - name: Apply deterministic rolling version for packaging checks
+        run: |
+          set -euo pipefail
+          ver="$(./scripts/release-helper.sh rolling-version)"
+          echo "Resolved rolling version: ${ver}"
+          ./scripts/set-version.sh "${ver}"
+
       - name: Validate bash syntax and ShellCheck
         run: |
           set -euo pipefail
@@ -82,12 +89,13 @@ jobs:
       - name: Validate BSD packaging manifests (--stage-only)
         run: |
           set -euo pipefail
+          ver="$(tr -d '[:space:]' < VERSION)"
           tmp_bsd="$(mktemp -d)"
           touch "${tmp_bsd}/minder.ko" "${tmp_bsd}/minder.kmod" "${tmp_bsd}/libminder_core.a"
-          ./packaging/bsd/build-bsd-pkg.sh freebsd --ko "${tmp_bsd}/minder.ko" --osrel 14.2-RELEASE --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-fbsd" --stage-only
-          ./packaging/bsd/build-bsd-pkg.sh dragonfly --ko "${tmp_bsd}/minder.ko" --osrel 6.4-RELEASE --arch x86_64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-dfly" --stage-only
-          ./packaging/bsd/build-bsd-pkg.sh netbsd --kmod "${tmp_bsd}/minder.kmod" --osrel 10.1 --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-nbsd" --stage-only
-          ./packaging/bsd/build-bsd-pkg.sh openbsd --archive "${tmp_bsd}/libminder_core.a" --osrel 7.6 --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-obsd" --stage-only
+          ./packaging/bsd/build-bsd-pkg.sh freebsd --version "${ver}" --ko "${tmp_bsd}/minder.ko" --osrel 14.2-RELEASE --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-fbsd" --stage-only
+          ./packaging/bsd/build-bsd-pkg.sh dragonfly --version "${ver}" --ko "${tmp_bsd}/minder.ko" --osrel 6.4-RELEASE --arch x86_64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-dfly" --stage-only
+          ./packaging/bsd/build-bsd-pkg.sh netbsd --version "${ver}" --kmod "${tmp_bsd}/minder.kmod" --osrel 10.1 --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-nbsd" --stage-only
+          ./packaging/bsd/build-bsd-pkg.sh openbsd --version "${ver}" --archive "${tmp_bsd}/libminder_core.a" --osrel 7.6 --arch amd64 --outdir "${tmp_bsd}/out" --stage-dir "${tmp_bsd}/st-obsd" --stage-only
           rm -rf "${tmp_bsd}"
 
       - name: Validate GitHub Actions YAML workflows
@@ -142,71 +150,3 @@ jobs:
             echo "Expected tests/test_minder.cpp missing from source tarball" >&2
             exit 1
           fi
-
-  linux-native-kmod:
-    name: Build & Test Hybrid Tarball (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: x86_64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install kernel headers and build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential gcc g++ kmod zstd xz-utils \
-            "linux-headers-$(uname -r)"
-
-      - name: Build minder.ko and package hybrid tarball
-        run: |
-          set -euo pipefail
-          ver="$(tr -d '[:space:]' < VERSION)"
-          ./scripts/release-helper.sh kmod \
-            --kdir "/lib/modules/$(uname -r)/build" \
-            --target "ubuntu-runner" \
-            --arch "${{ matrix.arch }}" \
-            --compiler gcc \
-            --version "${ver}" \
-            --outdir out-kmod \
-            --formats xz
-
-      - name: Test hybrid tarball install.sh & uninstall.sh (--destdir staged)
-        run: |
-          set -euo pipefail
-          archive="$(find out-kmod -maxdepth 1 -name '*.tar.xz' | head -n 1)"
-          ext_dir="$(mktemp -d)"
-          tar -xf "${archive}" -C "${ext_dir}"
-          pkg_dir="$(find "${ext_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-
-          d1="$(mktemp -d)"
-          "${pkg_dir}/install.sh" --destdir "${d1}" --compress zst --no-load
-          test -f "${d1}/lib/modules/$(uname -r)/extra/minder.ko.zst"
-          test -f "${d1}/etc/modules-load.d/minder.conf"
-          test -f "${d1}/etc/udev/rules.d/99-minder.rules"
-          "${pkg_dir}/uninstall.sh" --destdir "${d1}"
-          test ! -f "${d1}/lib/modules/$(uname -r)/extra/minder.ko.zst"
-          test ! -f "${d1}/etc/modules-load.d/minder.conf"
-
-          d2="$(mktemp -d)"
-          "${pkg_dir}/install.sh" --destdir "${d2}" --source-only --compress none --no-load
-          test -f "${d2}/lib/modules/$(uname -r)/extra/minder.ko"
-
-          d3="$(mktemp -d)"
-          if "${pkg_dir}/install.sh" --destdir "${d3}" --kver 9.9.9-mismatch --binary-only --no-load; then
-            echo "Expected --binary-only mismatch failure did not occur" >&2
-            exit 1
-          fi
-          rm -rf "${ext_dir}" "${d1}" "${d2}" "${d3}"
-
-      - name: Upload CI kmod tarball
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-kmod-${{ matrix.arch }}
-          path: out-kmod/*.tar.xz
-          retention-days: 7

@@ -66,6 +66,7 @@ done
 
 [ -z "${OSREL}" ] && OSREL="$(uname -r)"
 [ -z "${ARCH}" ] && ARCH="$(uname -m)"
+PKG_VER="${VERSION//-/.}"
 
 case "${BSD_OS}" in
 	freebsd)
@@ -167,7 +168,7 @@ EOF
 
 	cat > "${META_DIR}/+MANIFEST" <<EOF
 name: "minder-kmod"
-version: "${VERSION}"
+version: "${PKG_VER}"
 origin: "sysutils/minder-kmod"
 comment: "Minder C++17 Binder IPC kernel module for ${os_kind}"
 desc: "Clean-room freestanding C++17 Android Binder IPC kernel module (derived from Linux 7.3.7 binder) paired with a pure C11 ${os_kind} Kernel PAL. Ships compiled minder.ko and full kernel sources."
@@ -264,7 +265,7 @@ EOF
 OPSYS=NetBSD
 OS_VERSION=${OSREL}
 MACHINE_ARCH=${ARCH}
-PKGNAME=minder-kmod-${VERSION}
+PKGNAME=minder-kmod-${PKG_VER}
 COMMENT=Minder C++17 Binder IPC kernel module and sources for NetBSD
 HOMEPAGE=https://github.com/jimedranddotorg/minder
 EOF
@@ -376,6 +377,7 @@ EOF
 	local base_name="minder-kmod-${VERSION}-openbsd-${SAFE_OSREL}-${SAFE_ARCH}"
 	local out_tgz="${OUTDIR}/${base_name}.tgz"
 	local out_pkg="${OUTDIR}/${base_name}.pkg"
+	local tmp_pkg="${WORK_TMP}/minder-kmod-${PKG_VER}.tgz"
 
 	pkg_create \
 		-A "${ARCH}" \
@@ -386,8 +388,9 @@ EOF
 		-D "FULLPKGPATH=sysutils/minder-kmod" \
 		-D "MAINTAINER=James Ed Randson <jimedrand@disroot.org>" \
 		-f "${META_DIR}/PLIST" \
-		"${out_tgz}"
-	cp -f "${out_tgz}" "${out_pkg}"
+		"${tmp_pkg}"
+	cp -f "${tmp_pkg}" "${out_tgz}"
+	cp -f "${tmp_pkg}" "${out_pkg}"
 	echo "Created ${out_tgz} and ${out_pkg}"
 }
 

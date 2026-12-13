@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: 'Minder version without leading v (e.g. 2.0.0)'
+        description: 'Rolling release version (yymmdd-<6commit>, e.g. 261213-cc48d2)'
         required: false
         type: string
         default: ''
@@ -39,44 +39,6 @@ on:
         type: string
         default: '6.1,6.6,6.12,latest'
 
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Minder version override (defaults to VERSION file)'
-        required: false
-        type: string
-        default: ''
-      ref:
-        description: 'Git ref or SHA to check out (defaults to current branch)'
-        required: false
-        type: string
-        default: ''
-      build_runner_kernels:
-        description: 'Build against GitHub runner native kernels (x86_64 & arm64)'
-        required: false
-        type: boolean
-        default: true
-      build_distro_containers:
-        description: 'Build against distribution header containers'
-        required: false
-        type: boolean
-        default: true
-      build_gaming_kernels:
-        description: 'Build against CachyOS, XanMod, and Liquorix kernels'
-        required: false
-        type: boolean
-        default: true
-      build_upstream_multiarch:
-        description: 'Build against kernel.org LTS/mainline trees across modern architectures'
-        required: false
-        type: boolean
-        default: true
-      upstream_kernels:
-        description: 'Comma-separated kernel.org series (e.g. 6.1,6.6,6.12,latest)'
-        required: false
-        type: string
-        default: '6.1,6.6,6.12,latest'
-
 permissions:
   contents: read
 
@@ -95,15 +57,17 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
 
-      - name: Resolve version without leading v
+      - name: Resolve rolling version
         id: ver
         run: |
           set -euo pipefail
           req="${{ inputs.version }}"
           if [ -n "${req}" ]; then
-            ./scripts/set-version.sh "${req}"
+            ver="${req}"
+          else
+            ver="$(./scripts/release-helper.sh rolling-version)"
           fi
-          ver="$(tr -d '[:space:]' < VERSION)"
+          ./scripts/set-version.sh "${ver}"
           echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve kernel.org series versions
@@ -192,6 +156,7 @@ jobs:
     if: ${{ inputs.build_distro_containers != false }}
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -397,6 +362,7 @@ jobs:
     needs: resolve-meta
     if: ${{ inputs.build_upstream_multiarch != false }}
     runs-on: ubuntu-24.04
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:

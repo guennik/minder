@@ -41,9 +41,12 @@ Subcommands:
   bsd-pkg <freebsd|dragonfly|netbsd|openbsd> [options]
       Build native installable BSD package (.pkg / .tgz) via packaging/bsd/build-bsd-pkg.sh.
 
-  next-version [--bump custom|patch|minor|major|current] [--input <ver>]
-      Validate an explicit release number or compute the next semver version from
-      VERSION and git tags (no leading 'v').
+  rolling-version [--ref <git-ref>] [--input <ver>]
+      Validate an explicit release version or compute the deterministic rolling
+      version yymmdd-<6commit> from the commit UTC date and 6-char commit SHA.
+
+  next-version [--ref <git-ref>] [--input <ver>]
+      Alias for rolling-version.
 
   checksums <dir>
       Generate sorted SHA256SUMS.txt covering all assets inside <dir>.
@@ -51,83 +54,62 @@ Subcommands:
   notes <version> <dir> <outfile>
       Generate release notes markdown for <version> summarizing assets in <dir>.
 
-  prepare <version>
-      Update version metadata cleanly, run tests & packaging checks, and print
-      the exact tag commands (without leading 'v').
+  prepare [version]
+      Update version metadata cleanly (defaults to rolling-version), run tests &
+      packaging checks, and print the tag command.
 EOF
 }
 
-validate_semver_no_v() {
+to_pkg_version() {
+	printf '%s\n' "${1//-/.}"
+}
+
+validate_release_version() {
 	local ver="$1"
 	case "${ver}" in
 		v*|V*)
-			echo "error: version must not have a leading 'v' prefix (got '${ver}'; expected e.g. '2.0.0')" >&2
+			echo "error: version must not have a leading 'v' prefix (got '${ver}'; expected e.g. '261213-cc48d2')" >&2
 			return 1
 			;;
 	esac
-	if [[ ! "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-		echo "error: invalid semantic version '${ver}' (expected MAJOR.MINOR.PATCH, e.g. 2.0.0)" >&2
+	if [[ ! "${ver}" =~ ^[0-9]{6}-[0-9a-f]{6}$ ]] && [[ ! "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+		echo "error: invalid release version '${ver}' (expected yymmdd-<6commit>, e.g. 261213-cc48d2)" >&2
 		return 1
 	fi
 	return 0
 }
 
-cmd_next_version() {
-	local bump="custom"
+cmd_rolling_version() {
+	local ref="HEAD"
 	local input_ver=""
 
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
-			--bump) bump="${2:?missing argument for --bump}"; shift 2 ;;
+			--ref) ref="${2:?missing argument for --ref}"; shift 2 ;;
 			--input) input_ver="${2-}"; shift 2 ;;
+			--bump) shift 2 ;; # ignored legacy option for compatibility
 			*)
-				echo "error: unknown option '$1' for next-version" >&2
+				echo "error: unknown option '$1' for rolling-version" >&2
 				exit 1
 				;;
 		esac
 	done
 
 	if [ -n "${input_ver}" ]; then
-		validate_semver_no_v "${input_ver}"
+		validate_release_version "${input_ver}"
 		printf '%s\n' "${input_ver}"
 		return 0
 	fi
 
-	case "${bump}" in
-		custom)
-			echo "error: --bump custom requires a non-empty release number (--input) or selecting patch|minor|major|current" >&2
-			return 1
-			;;
-		current)
-			validate_semver_no_v "${DEFAULT_VERSION}"
-			printf '%s\n' "${DEFAULT_VERSION}"
-			return 0
-			;;
-		patch|minor|major)
-			local candidates=("${DEFAULT_VERSION%%-*}")
-			if command -v git >/dev/null 2>&1 && git -C "${ROOT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
-				while IFS= read -r tag; do
-					if [[ "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-						candidates+=("${tag}")
-					fi
-				done < <(git -C "${ROOT_DIR}" tag -l)
-			fi
-			local latest
-			latest="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1)"
-			local maj min pat
-			IFS='.' read -r maj min pat <<< "${latest}"
-			case "${bump}" in
-				patch) pat=$((pat + 1)) ;;
-				minor) min=$((min + 1)); pat=0 ;;
-				major) maj=$((maj + 1)); min=0; pat=0 ;;
-			esac
-			printf '%s.%s.%s\n' "${maj}" "${min}" "${pat}"
-			;;
-		*)
-			echo "error: invalid --bump mode '${bump}' (expected custom|patch|minor|major|current)" >&2
-			return 1
-			;;
-	esac
+	if ! command -v git >/dev/null 2>&1 || ! git -C "${ROOT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
+		echo "error: git repository required to compute rolling version" >&2
+		return 1
+	fi
+
+	local yymmdd short_sha
+	yymmdd="$(TZ=UTC git -C "${ROOT_DIR}" show -s --format=%cd --date=format-local:%y%m%d "${ref}")"
+	short_sha="$(git -C "${ROOT_DIR}" rev-parse "${ref}" | cut -c1-6)"
+	printf '%s-%s\n' "${yymmdd}" "${short_sha}"
 }
 
 cmd_bsd_pkg() {
@@ -281,6 +263,8 @@ cmd_kmod() {
 cmd_deb() {
 	local outdir="${1:-${ROOT_DIR}/dist}"
 	local ver="${DEFAULT_VERSION}"
+	local pkg_ver
+	pkg_ver="$(to_pkg_version "${ver}")"
 	local tmp_deb
 
 	command -v dpkg-buildpackage >/dev/null 2>&1 || {
@@ -292,7 +276,7 @@ cmd_deb() {
 	# shellcheck disable=SC2064
 	trap "rm -rf '${tmp_deb}'" RETURN
 
-	local stage="${tmp_deb}/minder-${ver}"
+	local stage="${tmp_deb}/minder-${pkg_ver}"
 	mkdir -p "${stage}/pal"
 	cp -a \
 		"${ROOT_DIR}/VERSION" \
@@ -391,14 +375,17 @@ cmd_rpm() {
 	local build_flag="-ba"
 	[ "${srpm_only}" -eq 1 ] && build_flag="-bs"
 
+	local pkg_ver
+	pkg_ver="$(to_pkg_version "${ver}")"
+
 	local tmp_rpm
 	tmp_rpm="$(mktemp -d)"
 	# shellcheck disable=SC2064
 	trap "rm -rf '${tmp_rpm}'" RETURN
 
 	mkdir -p "${tmp_rpm}/"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "${outdir}"
-	"${ROOT_DIR}/scripts/make-source-tarball.sh" "${ver}" >/dev/null
-	cp -f "${ROOT_DIR}/dist/minder-${ver}.tar.gz" "${tmp_rpm}/SOURCES/"
+	"${ROOT_DIR}/scripts/make-source-tarball.sh" "${pkg_ver}" >/dev/null
+	cp -f "${ROOT_DIR}/dist/minder-${pkg_ver}.tar.gz" "${tmp_rpm}/SOURCES/"
 
 	local specs=()
 	local tag_default=""
@@ -481,12 +468,14 @@ cmd_notes() {
 	local ver="${1:?version required}"
 	local dir="${2:?assets directory required}"
 	local outfile="${3:?output markdown file required}"
+	local pkg_ver
+	pkg_ver="$(to_pkg_version "${ver}")"
 
 	local kmod_list bsd_list source_list deb_list rpm_list
 	kmod_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name 'minder-kmod-*.tar.*' -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
 	bsd_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f \( -name 'minder-kmod-*.pkg' -o -name 'minder-kmod-*.tgz' \) -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
 	source_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name "minder-${ver}.tar.*" -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
-	deb_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.dsc' -o -name "minder_${ver}*" \) -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
+	deb_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.dsc' -o -name "minder_${pkg_ver}*" \) -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
 	rpm_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name '*.rpm' -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
 
 	cat > "${outfile}" <<EOF
@@ -539,7 +528,7 @@ ${source_list:-_None attached in this run._}
 ## Debian / Ubuntu Packages (\`minder-dkms\`)
 
 \`\`\`sh
-sudo apt install ./minder-dkms_${ver}-1_all.deb
+sudo apt install ./minder-dkms_${pkg_ver}-1_all.deb
 \`\`\`
 
 ${deb_list:-_None attached in this run._}
@@ -567,7 +556,10 @@ EOF
 }
 
 cmd_prepare() {
-	local ver="${1:?version required}"
+	local ver="${1:-}"
+	if [ -z "${ver}" ]; then
+		ver="$(cmd_rolling_version)"
+	fi
 
 	"${ROOT_DIR}/scripts/set-version.sh" "${ver}"
 	make -C "${ROOT_DIR}" test
@@ -599,12 +591,11 @@ cmd_prepare() {
 
 	cat <<EOF
 
-Minder ${ver} is ready for tagging (note: NO 'v' prefix!).
-Next steps:
-  git add -A
-  git commit -m "chore(release): prepare Minder ${ver}"
+Minder rolling release ${ver} validated cleanly.
+To trigger a rolling release via Git tag (without committing version bumps to main):
+  git checkout -- .
   git tag -a "${ver}" -m "Minder ${ver}"
-  git push origin HEAD "${ver}"
+  git push origin "refs/tags/${ver}"
 EOF
 }
 
@@ -622,7 +613,7 @@ case "${SUBCMD}" in
 	deb) cmd_deb "$@" ;;
 	rpm) cmd_rpm "$@" ;;
 	bsd-pkg) cmd_bsd_pkg "$@" ;;
-	next-version) cmd_next_version "$@" ;;
+	rolling-version|next-version) cmd_rolling_version "$@" ;;
 	checksums) cmd_checksums "$@" ;;
 	notes) cmd_notes "$@" ;;
 	prepare) cmd_prepare "$@" ;;
