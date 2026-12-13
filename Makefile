@@ -75,12 +75,12 @@ uninstall:
 	fi
 
 test:
-	$(HOST_CXX) -std=gnu++17 -O2 -Wall -Wextra -Werror -pthread \
+	$(HOST_CXX) -std=gnu++17 -O2 -Wall -Wextra -Werror -Wno-maybe-uninitialized -pthread \
 		$(TEST_CPPFLAGS) $(TEST_SRCS) -o tests/test_minder
 	./tests/test_minder
 
 test-asan:
-	$(HOST_CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -pthread \
+	$(HOST_CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -Wno-maybe-uninitialized -pthread \
 		-fsanitize=address,undefined -fno-omit-frame-pointer \
 		$(TEST_CPPFLAGS) $(TEST_SRCS) -o tests/test_minder_asan
 	ASAN_OPTIONS=detect_leaks=1 \

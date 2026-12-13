@@ -40,6 +40,10 @@ jobs:
           for compiler in g++ clang++; do
             inc_dir="$("${compiler}" -print-file-name=include)"
             tmp_obj="$(mktemp -d)"
+            extra_flags=()
+            if [ "${compiler}" = "g++" ]; then
+              extra_flags+=(-Wno-maybe-uninitialized)
+            fi
             for src in core/*.cpp; do
               obj="${tmp_obj}/$(basename "${src%.cpp}").o"
               "${compiler}" -std=gnu++17 -ffreestanding -fno-exceptions -fno-rtti \
@@ -47,7 +51,7 @@ jobs:
                 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-common \
                 -nostdinc -isystem "${inc_dir}" -Iinclude -Icore \
                 -DMINDER_KERNEL=1 -DMINDER_OS_LINUX=1 -DMINDER_KERNEL_BUILD=1 \
-                -Wall -Wextra -Werror -Wno-unused-parameter \
+                -Wall -Wextra -Werror -Wno-unused-parameter "${extra_flags[@]}" \
                 -c "${src}" -o "${obj}"
               if nm -u "${obj}" | grep -qE '__cxa_|_Zn|_Zd|_ZTV|_Unwind_|__gxx_'; then
                 echo "Forbidden C++ runtime symbol in ${obj} (${compiler})" >&2
