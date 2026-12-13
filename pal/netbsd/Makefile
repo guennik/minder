@@ -36,10 +36,10 @@ MINDER_CXXFLAGS= ${CPPFLAGS:N-std=*:N-Wstrict-prototypes:N-Wmissing-prototypes:N
 	-std=gnu++17 -ffreestanding -fno-exceptions -fno-rtti \
 	-fno-threadsafe-statics -fno-use-cxa-atexit \
 	-fno-unwind-tables -fno-asynchronous-unwind-tables -fno-common \
-	-nostdinc -isystem ${MINDER_CXX_INC} \
+	-nostdinc -isystem ${MINDER_CXX_INC} -isystem /usr/include \
 	-I${.CURDIR}/../../include -I${.CURDIR}/../../core \
 	-DMINDER_KERNEL=1 -DMINDER_OS_NETBSD=1 -DMINDER_KERNEL_BUILD=1 \
-	-Wall -Wextra -Wno-unused-parameter
+	-Wall -Wextra -Wno-unused-parameter -Wno-maybe-uninitialized
 
 .for _src in ${MINDER_CORE_SRCS}
 ${_src:R}.o: ${_src}

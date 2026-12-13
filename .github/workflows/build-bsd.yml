@@ -52,7 +52,7 @@ jobs:
         uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
-          release: '14.2'
+          release: '14.3'
           arch: x86_64
           prepare: |
             pkg install -y bash
@@ -60,7 +60,7 @@ jobs:
             if [ ! -f /usr/src/sys/conf/kmod.mk ]; then
               mkdir -p /usr/src
               fetch -o /tmp/src.txz "https://download.freebsd.org/releases/amd64/${rel}/src.txz" \
-                || fetch -o /tmp/src.txz "https://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/amd64/${rel}/src.txz"
+                || fetch -o /tmp/src.txz "http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/amd64/${rel}/src.txz"
               tar -C / -xf /tmp/src.txz usr/src/sys
               rm -f /tmp/src.txz
             fi
@@ -113,7 +113,7 @@ jobs:
           prepare: |
             pkg install -y bash git
             if [ ! -f /usr/src/sys/conf/kmod.mk ]; then
-              git clone --depth 1 --branch DragonFly_RELEASE_6_4 https://git.dragonflybsd.org/dragonfly.git /tmp/dfsrc
+              git clone --depth 1 --branch DragonFly_RELEASE_6_4 https://github.com/DragonFlyBSD/DragonFlyBSD.git /tmp/dfsrc
               mkdir -p /usr/src
               mv /tmp/dfsrc/sys /usr/src/sys
               rm -rf /tmp/dfsrc
@@ -213,7 +213,7 @@ jobs:
         uses: vmactions/openbsd-vm@v1
         with:
           usesh: true
-          release: '7.6'
+          release: '7.7'
           prepare: |
             pkg_add -I bash || PKG_PATH="https://cdn.openbsd.org/pub/OpenBSD/$(uname -r)/packages/$(machine -a)/" pkg_add -I bash
           run: |

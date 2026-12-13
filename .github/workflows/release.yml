@@ -154,7 +154,7 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y build-essential debhelper dkms dpkg-dev devscripts fakeroot g++ make xz-utils
+          apt-get install -y build-essential debhelper dh-dkms dkms dpkg-dev devscripts fakeroot g++ make xz-utils
 
       - name: Build minder-dkms deb & source package
         run: |
@@ -287,20 +287,25 @@ jobs:
             registry.altlinux.org/alt/alt:sisyphus \
             bash -euo pipefail -c '
               apt-get update
-              apt-get install -y rpm-build rpm-build-kernel tar bzip2 gzip xz
-              ./scripts/set-version.sh "${MINDER_VER}"
-              ./scripts/release-helper.sh rpm altlinux out-rpm --distro-tag altlinux --version "${MINDER_VER}"
-              tmp_alt="$(mktemp -d)"
-              mkdir -p "${tmp_alt}/"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-              cp -f "dist/minder-${MINDER_PKG_VER}.tar.gz" "${tmp_alt}/SOURCES/"
-              rpmbuild --define "_topdir ${tmp_alt}" -bs \
-                --define "flavour un-def" --define "kversion 6.12.0" \
-                --define "krelease alt1" --define "kcode 396288" \
-                src-rpm/altlinux/kernel-modules-minder.spec
-              for f in "${tmp_alt}/SRPMS/"*.src.rpm; do
-                [ -f "$f" ] && cp -f "$f" "out-rpm/$(basename "${f%.src.rpm}").altlinux.src.rpm"
-              done
-              rm -rf "${tmp_alt}"
+              apt-get install -y rpm-build rpm-build-kernel tar bzip2 gzip xz shadow-utils
+              useradd -m builder
+              chown -R builder:builder /work
+              su -s /bin/bash builder -c "set -euo pipefail
+                cd /work
+                ./scripts/set-version.sh \"${MINDER_VER}\"
+                ./scripts/release-helper.sh rpm altlinux out-rpm --distro-tag altlinux --version \"${MINDER_VER}\"
+                tmp_alt=\"\$(mktemp -d)\"
+                mkdir -p \"\${tmp_alt}/\"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+                cp -f \"dist/minder-${MINDER_PKG_VER}.tar.gz\" \"\${tmp_alt}/SOURCES/\"
+                rpmbuild --define \"_topdir \${tmp_alt}\" -bs \
+                  --define \"flavour un-def\" --define \"kversion 6.12.0\" \
+                  --define \"krelease alt1\" --define \"kcode 396288\" \
+                  src-rpm/altlinux/kernel-modules-minder.spec
+                for f in \"\${tmp_alt}/SRPMS/\"*.src.rpm; do
+                  [ -f \"\$f\" ] && cp -f \"\$f\" \"out-rpm/\$(basename \"\${f%.src.rpm}\").altlinux.src.rpm\"
+                done
+                rm -rf \"\${tmp_alt}\"
+              "
             '
 
       - name: Upload ALT Linux RPM artifacts
