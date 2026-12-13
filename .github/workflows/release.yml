@@ -46,8 +46,8 @@ on:
         required: false
         type: boolean
         default: true
-      include_deb_and_rpm:
-        description: 'Build Debian (.deb/.dsc) and RPM/SRPM packages'
+      include_rpm_packages:
+        description: 'Build RPM/SRPM packages (generic, openSUSE, PCLinuxOS, Mageia, OpenMandriva)'
         required: false
         type: boolean
         default: true
@@ -136,45 +136,10 @@ jobs:
       version: ${{ needs.prepare-source.outputs.version }}
       ref: ${{ needs.prepare-source.outputs.release_ref }}
 
-  build-deb:
-    name: Build Debian / Ubuntu (.deb + .dsc)
-    needs: prepare-source
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_deb_and_rpm }}
-    runs-on: ubuntu-24.04
-    container: debian:bookworm
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare-source.outputs.release_ref }}
-
-      - name: Install Debian packaging toolchain
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y build-essential debhelper dh-dkms dkms dpkg-dev devscripts fakeroot g++ make xz-utils
-
-      - name: Build minder-dkms deb & source package
-        run: |
-          set -euo pipefail
-          ./scripts/set-version.sh "${{ needs.prepare-source.outputs.version }}"
-          ./scripts/release-helper.sh deb out-deb
-
-      - name: Upload Debian artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: deb-packages
-          path: |
-            out-deb/*.deb
-            out-deb/*.dsc
-            out-deb/minder_*.tar.xz
-
   build-rpm:
     name: Build RPM (${{ matrix.name }})
     needs: prepare-source
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_deb_and_rpm }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_rpm_packages }}
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     continue-on-error: ${{ matrix.soft_fail }}
@@ -262,62 +227,10 @@ jobs:
           name: rpm-packages-${{ matrix.name }}
           path: out-rpm/*.rpm
 
-  build-rpm-altlinux:
-    name: Build RPM (altlinux)
-    needs: prepare-source
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_deb_and_rpm }}
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare-source.outputs.release_ref }}
-
-      - name: Build ALT Linux RPM & SRPM packages via Docker
-        env:
-          MINDER_VER: ${{ needs.prepare-source.outputs.version }}
-          MINDER_PKG_VER: ${{ needs.prepare-source.outputs.pkg_version }}
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "${PWD}:/work" \
-            -w /work \
-            -e MINDER_VER \
-            -e MINDER_PKG_VER \
-            registry.altlinux.org/alt/alt:sisyphus \
-            bash -euo pipefail -c '
-              apt-get update
-              apt-get install -y rpm-build rpm-build-kernel tar bzip2 gzip xz shadow-utils
-              useradd -m builder
-              chown -R builder:builder /work
-              su -s /bin/bash builder -c "set -euo pipefail
-                cd /work
-                ./scripts/set-version.sh \"${MINDER_VER}\"
-                ./scripts/release-helper.sh rpm altlinux out-rpm --distro-tag altlinux --version \"${MINDER_VER}\"
-                tmp_alt=\"\$(mktemp -d)\"
-                mkdir -p \"\${tmp_alt}/\"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-                cp -f \"dist/minder-${MINDER_PKG_VER}.tar.gz\" \"\${tmp_alt}/SOURCES/\"
-                rpmbuild --define \"_topdir \${tmp_alt}\" --define \"minder_version ${MINDER_PKG_VER}\" -bs \
-                  --define \"flavour un-def\" --define \"kversion 6.12.0\" \
-                  --define \"krelease alt1\" --define \"kcode 396288\" \
-                  src-rpm/altlinux/kernel-modules-minder.spec
-                for f in \"\${tmp_alt}/SRPMS/\"*.src.rpm; do
-                  [ -f \"\$f\" ] && cp -f \"\$f\" \"out-rpm/\$(basename \"\${f%.src.rpm}\").altlinux.src.rpm\"
-                done
-                rm -rf \"\${tmp_alt}\"
-              "
-            '
-
-      - name: Upload ALT Linux RPM artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: rpm-packages-altlinux
-          path: out-rpm/*.rpm
-
   publish-release:
     name: Attest & Publish GitHub Release
-    needs: [prepare-source, build-kmods, build-bsd, build-deb, build-rpm, build-rpm-altlinux]
-    if: ${{ always() && needs.prepare-source.result == 'success' && needs.build-kmods.result != 'failure' && needs.build-kmods.result != 'cancelled' && needs.build-bsd.result != 'failure' && needs.build-bsd.result != 'cancelled' && needs.build-deb.result != 'failure' && needs.build-deb.result != 'cancelled' && needs.build-rpm.result != 'failure' && needs.build-rpm.result != 'cancelled' && needs.build-rpm-altlinux.result != 'failure' && needs.build-rpm-altlinux.result != 'cancelled' }}
+    needs: [prepare-source, build-kmods, build-bsd, build-rpm]
+    if: ${{ always() && needs.prepare-source.result == 'success' && needs.build-kmods.result != 'failure' && needs.build-kmods.result != 'cancelled' && needs.build-bsd.result != 'failure' && needs.build-bsd.result != 'cancelled' && needs.build-rpm.result != 'failure' && needs.build-rpm.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

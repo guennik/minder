@@ -6,12 +6,12 @@ usage() {
 Usage: scripts/set-version.sh <version>
 
 Updates Minder version metadata across VERSION, DKMS, Linux module source,
-scripts, Debian packaging, and RPM spec files.
+and shell scripts.
 
 Supports rolling release versions (yymmdd-<6commit>, e.g. 261213-cc48d2)
 as well as semantic versions without a leading 'v' (e.g. 2.0.0).
-Package managers that disallow or split on '-' (DKMS, DEB, RPM) receive
-the sanitized package version with '-' mapped to '.' (e.g. 261213.cc48d2).
+DKMS and installer metadata that disallow hyphens receive the sanitized
+package version with '-' mapped to '.' (e.g. 261213.cc48d2).
 EOF
 }
 
@@ -64,24 +64,5 @@ rewrite_sed "s/^(VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
 	"${ROOT_DIR}/UNINSTALL.sh"
 rewrite_sed "s/^(DEFAULT_VERSION=.*\|\| echo )[^)]+(\))/\\1${NEW_VER}\\2/" \
 	"${ROOT_DIR}/scripts/make-source-tarball.sh"
-
-# Debian packaging
-rewrite_sed "s/^(PACKAGE_VERSION=)\"[^\"]+\"/\\1\"${PKG_VER}\"/" \
-	"${ROOT_DIR}/debian/dkms"
-rewrite_sed "s/minder-[0-9A-Za-z._-]+/minder-${PKG_VER}/g" \
-	"${ROOT_DIR}/debian/dirs"
-rewrite_sed "s/minder-[0-9A-Za-z._-]+/minder-${PKG_VER}/g" \
-	"${ROOT_DIR}/debian/install"
-
-# Update top changelog entry cleanly
-tmp_chg="$(mktemp)"
-awk -v ver="${PKG_VER}" '
-NR == 1 {
-	sub(/^minder \([^)]+\)/, "minder (" ver "-1)")
-}
-{ print }
-' "${ROOT_DIR}/debian/changelog" > "${tmp_chg}"
-cat "${tmp_chg}" > "${ROOT_DIR}/debian/changelog"
-rm -f "${tmp_chg}"
 
 echo "Synchronized Minder version: ${OLD_VER} -> ${NEW_VER} (package version: ${PKG_VER})"

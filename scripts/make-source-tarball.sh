@@ -27,7 +27,6 @@ COPY_ITEMS=(
 	packaging
 	scripts
 	tests
-	debian
 	src-rpm
 )
 

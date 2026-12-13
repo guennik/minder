@@ -28,12 +28,9 @@ Subcommands:
         --outdir <dir>          Output directory (default: ./dist)
         --formats <list>        Archive formats: xz, gz, xz,gz (default: xz)
 
-  deb [outdir]
-      Build minder-dkms_<ver>-1_all.deb plus Debian source (.dsc, .tar.xz).
-
   rpm <flavor> [outdir] [options]
       Build RPM + SRPM packages for a target flavor:
-        generic | opensuse-dkms | opensuse-kmp | altlinux | pclinuxos | mandriva-family
+        generic | opensuse-dkms | opensuse-kmp | pclinuxos | mandriva-family
       Options:
         --srpm-only             Build .src.rpm only (skip binary/noarch build)
         --distro-tag <tag>      Distro suffix tag for non-colliding release asset names
@@ -264,51 +261,6 @@ cmd_kmod() {
 		--formats "${formats}"
 }
 
-cmd_deb() {
-	local outdir="${1:-${ROOT_DIR}/dist}"
-	local ver="${DEFAULT_VERSION}"
-	local pkg_ver
-	pkg_ver="$(to_pkg_version "${ver}")"
-	local tmp_deb
-
-	command -v dpkg-buildpackage >/dev/null 2>&1 || {
-		echo "error: dpkg-buildpackage is required for 'deb'" >&2
-		exit 1
-	}
-
-	tmp_deb="$(mktemp -d)"
-	# shellcheck disable=SC2064
-	trap "rm -rf '${tmp_deb}'" RETURN
-
-	local stage="${tmp_deb}/minder-${pkg_ver}"
-	mkdir -p "${stage}/pal"
-	cp -a \
-		"${ROOT_DIR}/VERSION" \
-		"${ROOT_DIR}/Kbuild" \
-		"${ROOT_DIR}/Makefile" \
-		"${ROOT_DIR}/dkms.conf" \
-		"${ROOT_DIR}/LICENSE" \
-		"${ROOT_DIR}/README.md" \
-		"${ROOT_DIR}/include" \
-		"${ROOT_DIR}/core" \
-		"${ROOT_DIR}/config" \
-		"${ROOT_DIR}/debian" \
-		"${stage}/"
-	cp -a "${ROOT_DIR}/pal/linux" "${stage}/pal/"
-
-	(
-		cd "${stage}"
-		dpkg-buildpackage -us -uc
-	)
-
-	mkdir -p "${outdir}"
-	find "${tmp_deb}" -maxdepth 1 -type f \( \
-		-name '*.deb' -o -name '*.dsc' -o -name '*.tar.xz' -o -name '*.tar.gz' -o -name '*.changes' -o -name '*.buildinfo' \
-	\) -exec cp -f {} "${outdir}/" \;
-
-	echo "Built Debian package artifacts in ${outdir}"
-}
-
 emit_rpm_with_tag() {
 	local src_file="$1"
 	local outdir="$2"
@@ -413,13 +365,6 @@ cmd_rpm() {
 			specs=("${ROOT_DIR}/src-rpm/opensuse/minder-kmp.spec")
 			tag_default="opensuse"
 			;;
-		altlinux)
-			specs=(
-				"${ROOT_DIR}/src-rpm/altlinux/kernel-source-minder.spec"
-				"${ROOT_DIR}/src-rpm/altlinux/minder-dkms.spec"
-			)
-			tag_default="altlinux"
-			;;
 		pclinuxos)
 			specs=("${ROOT_DIR}/src-rpm/pclinuxos/dkms-minder.spec")
 			tag_default=""
@@ -481,14 +426,11 @@ cmd_notes() {
 	local ver="${1:?version required}"
 	local dir="${2:?assets directory required}"
 	local outfile="${3:?output markdown file required}"
-	local pkg_ver
-	pkg_ver="$(to_pkg_version "${ver}")"
 
-	local kmod_list bsd_list source_list deb_list rpm_list
+	local kmod_list bsd_list source_list rpm_list
 	kmod_list="$(list_release_assets "${dir}" -name 'minder-kmod-*.tar.*')"
 	bsd_list="$(list_release_assets "${dir}" \( -name 'minder-kmod-*.pkg' -o -name 'minder-kmod-*.tgz' \))"
 	source_list="$(list_release_assets "${dir}" -name "minder-${ver}.tar.*")"
-	deb_list="$(list_release_assets "${dir}" \( -name '*.deb' -o -name '*.dsc' -o -name "minder_${pkg_ver}*" \))"
 	rpm_list="$(list_release_assets "${dir}" -name '*.rpm')"
 
 	cat > "${outfile}" <<EOF
@@ -538,19 +480,9 @@ ${source_list:-_None attached in this run._}
 
 ---
 
-## Debian / Ubuntu Packages (\`minder-dkms\`)
+## RPM Packages (Generic, openSUSE, PCLinuxOS, Mageia / OpenMandriva / ROSA)
 
-\`\`\`sh
-sudo apt install ./minder-dkms_${pkg_ver}-1_all.deb
-\`\`\`
-
-${deb_list:-_None attached in this run._}
-
----
-
-## RPM Packages (openSUSE, ALT Linux, PCLinuxOS, Mageia/OpenMandriva/ROSA, Generic)
-
-> Note: PCLinuxOS packages use SysVinit \`/etc/modprobe.preload.d/minder\` with zero systemd dependencies.
+> Note: Use `generic` packages for other RPM-based distributions. PCLinuxOS packages use SysVinit `/etc/modprobe.preload.d/minder` with zero systemd dependencies.
 
 ${rpm_list:-_None attached in this run._}
 
@@ -597,8 +529,6 @@ cmd_prepare() {
 		rpmspec -P "${ROOT_DIR}/src-rpm/generic/minder-source.spec" >/dev/null
 		rpmspec -P "${ROOT_DIR}/src-rpm/pclinuxos/dkms-minder.spec" >/dev/null
 		rpmspec -P "${ROOT_DIR}/src-rpm/mandriva-family/dkms-minder.spec" >/dev/null
-		rpmspec -P "${ROOT_DIR}/src-rpm/altlinux/kernel-source-minder.spec" >/dev/null
-		rpmspec -P "${ROOT_DIR}/src-rpm/altlinux/minder-dkms.spec" >/dev/null
 		rpmspec -P "${ROOT_DIR}/src-rpm/opensuse/minder-dkms.spec" >/dev/null
 	fi
 
@@ -623,7 +553,6 @@ shift
 case "${SUBCMD}" in
 	source) cmd_source "$@" ;;
 	kmod) cmd_kmod "$@" ;;
-	deb) cmd_deb "$@" ;;
 	rpm) cmd_rpm "$@" ;;
 	bsd-pkg) cmd_bsd_pkg "$@" ;;
 	rolling-version|next-version) cmd_rolling_version "$@" ;;

@@ -164,21 +164,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: ubuntu-24.04
-            family: debian
-            image: ubuntu:24.04
-            pkg: linux-headers-generic
-            compiler: gcc
-          - target: debian-12
-            family: debian
-            image: debian:bookworm
-            pkg: linux-headers-amd64
-            compiler: gcc
-          - target: debian-13
-            family: debian
-            image: debian:trixie
-            pkg: linux-headers-amd64
-            compiler: gcc
           - target: opensuse-leap-15.6
             family: suse
             image: opensuse/leap:15.6
@@ -208,11 +193,6 @@ jobs:
         run: |
           set -euo pipefail
           case "${{ matrix.family }}" in
-            debian)
-              export DEBIAN_FRONTEND=noninteractive
-              apt-get update
-              apt-get install -y "${{ matrix.pkg }}" build-essential gcc g++ make kmod bc flex bison libelf-dev libssl-dev xz-utils
-              ;;
             suse)
               zypper --non-interactive refresh
               zypper --non-interactive install -y "${{ matrix.pkg }}" gcc gcc-c++ make kmod binutils tar gzip xz
@@ -258,59 +238,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kmod-distro-${{ matrix.target }}
-          path: out-kmod/*.tar.xz
-
-  kmod-altlinux:
-    name: Distro Headers (altlinux-sisyphus)
-    needs: resolve-meta
-    if: ${{ inputs.build_distro_containers != false }}
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-
-      - name: Build ALT Linux minder.ko via Docker
-        env:
-          MINDER_VER: ${{ needs.resolve-meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "${PWD}:/work" \
-            -w /work \
-            -e MINDER_VER \
-            registry.altlinux.org/alt/alt:sisyphus \
-            bash -euo pipefail -c '
-              apt-get update
-              apt-get install -y kernel-headers-modules-un-def gcc gcc-c++ make kmod binutils tar gzip xz
-              ./scripts/set-version.sh "${MINDER_VER}"
-              kdir=""
-              for cand in /lib/modules/*/build /usr/src/linux-*-*/ /usr/src/kernels/*/; do
-                [ -d "${cand}" ] || continue
-                if [ -f "${cand}/Makefile" ] || [ -f "${cand}/Kbuild" ]; then
-                  kdir="${cand%/}"
-                  break
-                fi
-              done
-              if [ -z "${kdir}" ]; then
-                echo "error: no kernel build directory found in altlinux-sisyphus" >&2
-                exit 1
-              fi
-              ./scripts/release-helper.sh kmod \
-                --kdir "${kdir}" \
-                --target altlinux-sisyphus \
-                --arch x86_64 \
-                --compiler gcc \
-                --version "${MINDER_VER}" \
-                --outdir out-kmod \
-                --formats xz
-            '
-
-      - name: Upload ALT Linux kmod tarball
-        uses: actions/upload-artifact@v4
-        with:
-          name: kmod-distro-altlinux-sisyphus
           path: out-kmod/*.tar.xz
 
   kmod-gaming-kernels:

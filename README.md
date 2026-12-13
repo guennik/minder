@@ -9,7 +9,7 @@ Under the hood, Minder separates a self-contained C++17 Binder engine from thin,
 - **Drop-in Linux compatibility:** Registers as `minder` with a `binder_linux` alias so existing tools work without changes, and includes `binderfs` support.
 - **Cross-platform architecture:** Shares a single OS-independent core across Linux, FreeBSD, DragonFly BSD, NetBSD, and OpenBSD.
 - **Compiler-agnostic:** Builds cleanly with both GCC and Clang.
-- **Flexible installation:** Supports building from source, DKMS, Debian/Ubuntu packages, RPM packages, prebuilt tarballs, and native BSD packages.
+- **Flexible installation:** Supports building from source, DKMS, RPM packages, prebuilt tarballs, and native BSD packages.
 - **Userspace testing:** Includes a standalone host test suite that verifies the core engine without requiring kernel headers.
 
 ## How It Works
@@ -83,8 +83,7 @@ sudo mount -t binder binder /dev/binderfs
 ### Other Installation Options
 
 - **Prebuilt tarballs:** Extract a release archive and run `sudo ./install.sh` (or `sudo ./uninstall.sh` to remove). If the prebuilt module does not match your running kernel, the installer automatically falls back to building from the included source.
-- **Debian / Ubuntu:** Build a DKMS `.deb` package using the packaging metadata in [debian/](debian/).
-- **RPM distributions:** See [src-rpm/README.md](src-rpm/README.md) for RPM and DKMS packaging instructions.
+- **RPM distributions:** See [src-rpm/README.md](src-rpm/README.md) for dedicated and generic RPM/DKMS packaging instructions.
 
 ## BSD Support
 
@@ -117,7 +116,6 @@ make test-clang  # Run with Clang
 | [tests/](tests/) | Standalone host test suite |
 | [config/](config/) | Boot-time module loading config and udev permission rules |
 | [packaging/](packaging/) | Tarball installer and BSD packaging assets |
-| [debian/](debian/) | Debian and Ubuntu DKMS packaging |
 | [src-rpm/](src-rpm/) | RPM packaging definitions and guides |
 | [scripts/](scripts/) | Build and packaging helper scripts |
 
