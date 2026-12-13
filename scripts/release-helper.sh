@@ -23,6 +23,7 @@ Subcommands:
         --cc <compiler>         Explicit CC= override
         --cxx <compiler>        Explicit MINDER_CXX= override
         --compiler <label>      Metadata compiler label for METADATA.env
+        --modpost-warn          Pass KBUILD_MODPOST_WARN=1 (for modules_prepare trees without Module.symvers)
         --version <ver>         Version string (default: VERSION file)
         --outdir <dir>          Output directory (default: ./dist)
         --formats <list>        Archive formats: xz, gz, xz,gz (default: xz)
@@ -171,6 +172,7 @@ cmd_kmod() {
 	local cc_override=""
 	local cxx_override=""
 	local compiler_label=""
+	local modpost_warn=0
 	local ver="${DEFAULT_VERSION}"
 	local outdir="${ROOT_DIR}/dist"
 	local formats="xz"
@@ -186,6 +188,7 @@ cmd_kmod() {
 			--cc) cc_override="${2:?}"; shift 2 ;;
 			--cxx) cxx_override="${2:?}"; shift 2 ;;
 			--compiler) compiler_label="${2:?}"; shift 2 ;;
+			--modpost-warn) modpost_warn=1; shift ;;
 			--version) ver="${2:?}"; shift 2 ;;
 			--outdir) outdir="${2:?}"; shift 2 ;;
 			--formats) formats="${2:?}"; shift 2 ;;
@@ -242,6 +245,7 @@ cmd_kmod() {
 	[ "${use_llvm}" -eq 1 ] && make_args+=("LLVM=1")
 	[ -n "${cc_override}" ] && make_args+=("CC=${cc_override}")
 	[ -n "${cxx_override}" ] && make_args+=("MINDER_CXX=${cxx_override}")
+	[ "${modpost_warn}" -eq 1 ] && make_args+=("KBUILD_MODPOST_WARN=1")
 
 	echo "Building minder.ko for target=${target_slug} arch=${arch_name} kver=${kver}..."
 	make "${make_args[@]}" modules

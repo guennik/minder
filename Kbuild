@@ -88,6 +88,10 @@ MINDER_CXXFLAGS := $(MINDER_FILTERED_CFLAGS) \
 	-DMINDER_KERNEL_BUILD=1 \
 	-Wall -Wextra -Wno-unused-parameter
 
+ifeq ($(SRCARCH),arm64)
+MINDER_CXXFLAGS += -mno-outline-atomics
+endif
+
 # Note: if KBUILD_CPPFLAGS contains "-include .../kconfig.h" as two tokens, strip the next arg safely in shell
 quiet_cmd_cxx_o_cpp = CXX $(quiet_modtag)  $@
       cmd_cxx_o_cpp = \
