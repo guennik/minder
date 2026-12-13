@@ -464,6 +464,15 @@ cmd_checksums() {
 	echo "Generated ${dir}/SHA256SUMS.txt"
 }
 
+list_release_assets() {
+	local dir="$1"
+	shift
+	(
+		cd "${dir}" || exit 0
+		LC_ALL=C find . -maxdepth 1 -type f "$@" -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }'
+	) || true
+}
+
 cmd_notes() {
 	local ver="${1:?version required}"
 	local dir="${2:?assets directory required}"
@@ -472,11 +481,11 @@ cmd_notes() {
 	pkg_ver="$(to_pkg_version "${ver}")"
 
 	local kmod_list bsd_list source_list deb_list rpm_list
-	kmod_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name 'minder-kmod-*.tar.*' -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
-	bsd_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f \( -name 'minder-kmod-*.pkg' -o -name 'minder-kmod-*.tgz' \) -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
-	source_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name "minder-${ver}.tar.*" -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
-	deb_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.dsc' -o -name "minder_${pkg_ver}*" \) -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
-	rpm_list="$(cd "${dir}" && LC_ALL=C find . -maxdepth 1 -type f -name '*.rpm' -printf '%f\n' | LC_ALL=C sort | awk '{ printf "- `%s`\n", $0 }' || true)"
+	kmod_list="$(list_release_assets "${dir}" -name 'minder-kmod-*.tar.*')"
+	bsd_list="$(list_release_assets "${dir}" \( -name 'minder-kmod-*.pkg' -o -name 'minder-kmod-*.tgz' \))"
+	source_list="$(list_release_assets "${dir}" -name "minder-${ver}.tar.*")"
+	deb_list="$(list_release_assets "${dir}" \( -name '*.deb' -o -name '*.dsc' -o -name "minder_${pkg_ver}*" \))"
+	rpm_list="$(list_release_assets "${dir}" -name '*.rpm')"
 
 	cat > "${outfile}" <<EOF
 # Minder ${ver}

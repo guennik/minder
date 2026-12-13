@@ -192,7 +192,7 @@ inline void kdelete(T *ptr) noexcept
 template <typename T>
 class Optional {
 public:
-	constexpr Optional() noexcept : engaged_(false), dummy_(0) {}
+	constexpr Optional() noexcept : engaged_(false), storage_{} {}
 
 	Optional(const T &val) noexcept : engaged_(true)
 	{
@@ -204,13 +204,13 @@ public:
 		new (&storage_, PlacementTag{}) T(move(val));
 	}
 
-	Optional(const Optional &other) noexcept : engaged_(other.engaged_)
+	Optional(const Optional &other) noexcept : engaged_(other.engaged_), storage_{}
 	{
 		if (engaged_)
 			new (&storage_, PlacementTag{}) T(other.value());
 	}
 
-	Optional(Optional &&other) noexcept : engaged_(other.engaged_)
+	Optional(Optional &&other) noexcept : engaged_(other.engaged_), storage_{}
 	{
 		if (engaged_)
 			new (&storage_, PlacementTag{}) T(move(other.value()));
@@ -282,10 +282,7 @@ public:
 
 private:
 	bool engaged_;
-	union {
-		uint8_t dummy_;
-		alignas(T) uint8_t storage_[sizeof(T)];
-	};
+	alignas(T) uint8_t storage_[sizeof(T)]{};
 };
 
 /* Freestanding Atomic<T> using compiler builtins. */
