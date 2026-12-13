@@ -31,11 +31,13 @@ int minder_kdep_security_binder_transfer_file(const struct cred *from,
 					      const struct cred *to,
 					      const struct file *file);
 
+bool minder_kdep_has_close_fd_get_file(void);
 struct file *minder_kdep_close_fd_get_file(unsigned int fd);
 int minder_kdep_task_work_add(struct task_struct *task,
 			      struct callback_head *twork,
 			      enum task_work_notify_mode mode);
 
+bool minder_kdep_can_zap_pages(void);
 void minder_kdep_zap_page_range_single(struct vm_area_struct *vma,
 				       unsigned long address,
 				       unsigned long size);

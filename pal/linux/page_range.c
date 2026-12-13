@@ -92,6 +92,9 @@ static enum lru_status minder_lru_free_page(struct list_head *item,
 
 	(void)cb_arg;
 
+	if (!minder_kdep_can_zap_pages())
+		return LRU_SKIP;
+
 	if (!spin_trylock(&pr->lock))
 		return LRU_SKIP;
 
@@ -436,7 +439,8 @@ void minder_pal_page_range_stop_using(minder_pal_page_range_t *pr,
 		if (pr->pages[i].use_count > 0) {
 			pr->pages[i].use_count--;
 			if (pr->pages[i].use_count == 0 &&
-			    pr->pages[i].page && g_lru_inited) {
+			    pr->pages[i].page && g_lru_inited &&
+			    minder_kdep_can_zap_pages()) {
 				minder_list_lru_add(&g_minder_lru,
 						    &pr->pages[i].lru);
 			}

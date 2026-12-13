@@ -280,7 +280,14 @@ minder_pal_work_t *minder_pal_work_create(minder_pal_work_fn_t fn, void *ctx)
 void minder_pal_work_destroy(minder_pal_work_t *work)
 {
 	if (work) {
-		cancel_work_sync(&work->ws);
+		/*
+		 * Process::deferred_work_cb() drops the final RefPtr<Process>
+		 * from inside this very work item. Calling cancel_work_sync()
+		 * on the currently executing work_struct self-deadlocks the
+		 * kworker permanently in D state.
+		 */
+		if (current_work() != &work->ws)
+			cancel_work_sync(&work->ws);
 		kfree(work);
 	}
 }
@@ -587,26 +594,39 @@ static void minder_do_deferred_fput(struct callback_head *head)
 int minder_pal_deferred_close_fd(uint32_t fd)
 {
 	struct minder_deferred_close *dc;
-	struct file *f = minder_kdep_close_fd_get_file((unsigned int)fd);
+	struct file *f;
+
+	if (current->flags & PF_KTHREAD)
+		return 0;
+
+	if (!minder_kdep_has_close_fd_get_file()) {
+		/*
+		 * When file_close_fd / close_fd_get_file is unavailable or
+		 * IBT-sealed, fall back to the exported close_fd() directly
+		 * (called from sleepable ioctl context without spinlocks).
+		 */
+		return close_fd((unsigned int)fd);
+	}
+
+	f = minder_kdep_close_fd_get_file((unsigned int)fd);
 	if (!f)
 		return -EBADF;
 
-	if (current->flags & PF_KTHREAD) {
-		fput(f);
-		return 0;
-	}
-
 	dc = kmalloc(sizeof(*dc), GFP_KERNEL);
 	if (!dc) {
-		fput(f);
+		filp_close(f, current->files);
 		return -ENOMEM;
 	}
 	init_task_work(&dc->twork, minder_do_deferred_fput);
 	dc->file = f;
 	if (minder_kdep_task_work_add(current, &dc->twork, TWA_RESUME) != 0) {
 		kfree(dc);
-		fput(f);
-		return -ESRCH;
+		/*
+		 * Fall back to synchronous filp_close when task_work_add is
+		 * unavailable or IBT-sealed; filp_close() drops the file ref.
+		 */
+		filp_close(f, current->files);
+		return 0;
 	}
 	return 0;
 }

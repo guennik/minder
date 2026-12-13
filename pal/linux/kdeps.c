@@ -13,6 +13,7 @@
 #include <linux/sched/task.h>
 #include <linux/task_work.h>
 #include <linux/fdtable.h>
+#include <linux/pid.h>
 #include <linux/pid_namespace.h>
 #include <linux/ipc_namespace.h>
 #include <linux/file.h>
@@ -55,8 +56,6 @@ typedef void (*fn_zap_range_t)(struct vm_area_struct *vma,
 			       unsigned long address,
 			       unsigned long size);
 #endif
-typedef pid_t (*fn_task_tgid_nr_ns_t)(struct task_struct *tsk,
-				      struct pid_namespace *ns);
 typedef void (*fn_put_ipc_ns_t)(struct ipc_namespace *ns);
 
 static minder_kallsyms_fn_t g_kallsyms_lookup;
@@ -75,7 +74,6 @@ static fn_zap_single_t g_zap_single;
 #else
 static fn_zap_range_t g_zap_range;
 #endif
-static fn_task_tgid_nr_ns_t g_task_tgid_nr_ns;
 static struct ipc_namespace *g_init_ipc_ns;
 static fn_put_ipc_ns_t g_put_ipc_ns;
 
@@ -190,8 +188,6 @@ int minder_kdeps_init(void)
 	g_zap_range = (fn_zap_range_t)lookup_fn("zap_page_range");
 #endif
 
-	g_task_tgid_nr_ns =
-		(fn_task_tgid_nr_ns_t)lookup_fn("task_tgid_nr_ns");
 	g_init_ipc_ns = (struct ipc_namespace *)lookup_data("init_ipc_ns");
 	g_put_ipc_ns = (fn_put_ipc_ns_t)lookup_fn("put_ipc_ns");
 
@@ -285,6 +281,11 @@ int minder_kdep_security_binder_transfer_file(const struct cred *from,
 #endif
 }
 
+bool minder_kdep_has_close_fd_get_file(void)
+{
+	return g_file_close_fd != NULL || g_close_fd_get_file != NULL;
+}
+
 struct file *minder_kdep_close_fd_get_file(unsigned int fd)
 {
 	if (g_file_close_fd)
@@ -304,6 +305,15 @@ int minder_kdep_task_work_add(struct task_struct *task,
 	if (!g_task_work_add)
 		return -ENOSYS;
 	return g_task_work_add(task, twork, mode);
+}
+
+bool minder_kdep_can_zap_pages(void)
+{
+#if MINDER_HAS_ZAP_PAGE_RANGE_SINGLE
+	return g_zap_single != NULL;
+#else
+	return g_zap_range != NULL;
+#endif
 }
 
 void minder_kdep_zap_page_range_single(struct vm_area_struct *vma,
@@ -331,9 +341,13 @@ pid_t minder_kdep_task_tgid_nr_ns(struct task_struct *tsk,
 {
 	if (!tsk)
 		return 0;
-	if (g_task_tgid_nr_ns)
-		return g_task_tgid_nr_ns(tsk, ns);
-	return task_tgid_nr(tsk);
+	/*
+	 * task_tgid_nr_ns() is a static inline calling the exported
+	 * __task_pid_nr_ns() symbol — no dynamic lookup or IBT indirect call
+	 * is needed, and PID namespaces (e.g. LXC/Waydroid) always resolve
+	 * accurately instead of falling back to init_pid_ns host PIDs.
+	 */
+	return task_tgid_nr_ns(tsk, ns);
 }
 
 bool minder_kdep_has_ipc_ns(void)
