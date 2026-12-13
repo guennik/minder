@@ -16,6 +16,11 @@
 #include <linux/pid_namespace.h>
 #include <linux/ipc_namespace.h>
 #include <linux/file.h>
+#include <linux/uaccess.h>
+#if defined(CONFIG_X86_KERNEL_IBT) && defined(CONFIG_X86_64)
+#include <asm/cpufeature.h>
+#include <asm/ibt.h>
+#endif
 
 typedef unsigned long (*minder_kallsyms_fn_t)(const char *name);
 
@@ -50,7 +55,6 @@ typedef void (*fn_zap_range_t)(struct vm_area_struct *vma,
 			       unsigned long address,
 			       unsigned long size);
 #endif
-typedef void (*fn_mmput_async_t)(struct mm_struct *mm);
 typedef pid_t (*fn_task_tgid_nr_ns_t)(struct task_struct *tsk,
 				      struct pid_namespace *ns);
 typedef void (*fn_put_ipc_ns_t)(struct ipc_namespace *ns);
@@ -71,12 +75,90 @@ static fn_zap_single_t g_zap_single;
 #else
 static fn_zap_range_t g_zap_range;
 #endif
-static fn_mmput_async_t g_mmput_async;
 static fn_task_tgid_nr_ns_t g_task_tgid_nr_ns;
 static struct ipc_namespace *g_init_ipc_ns;
 static fn_put_ipc_ns_t g_put_ipc_ns;
 
-static void *lookup_sym(const char *name)
+static inline bool minder_ibt_active(void)
+{
+#if defined(CONFIG_X86_KERNEL_IBT) && defined(CONFIG_X86_64)
+	return boot_cpu_has(X86_FEATURE_IBT);
+#else
+	return false;
+#endif
+}
+
+static void *minder_adjust_kprobe_addr(void *addr)
+{
+#if defined(CONFIG_X86_KERNEL_IBT) && defined(CONFIG_X86_64)
+	if (addr && ENDBR_INSN_SIZE > 0) {
+		u32 prev_insn = 0;
+		const u8 *entry = (const u8 *)addr - ENDBR_INSN_SIZE;
+
+		if (copy_from_kernel_nofault(&prev_insn, entry,
+					     sizeof(prev_insn)) == 0 &&
+		    __is_endbr(prev_insn))
+			return (void *)entry;
+	}
+#endif
+	return addr;
+}
+
+static void *minder_validate_indirect_fn(void *addr, const char *name)
+{
+	if (!addr)
+		return NULL;
+#if defined(CONFIG_X86_KERNEL_IBT) && defined(CONFIG_X86_64)
+	if (minder_ibt_active()) {
+		u32 first_insn = 0;
+
+		if (copy_from_kernel_nofault(&first_insn, addr,
+					     sizeof(first_insn)) != 0 ||
+		    first_insn != gen_endbr()) {
+			pr_info("skipping IBT-sealed indirect hook '%s' (no ENDBR64)\n",
+				name);
+			return NULL;
+		}
+	}
+#else
+	(void)name;
+#endif
+	return addr;
+}
+
+static void *lookup_kprobe_fn(const char *name)
+{
+#ifdef CONFIG_KPROBES
+	struct kprobe kp;
+	void *addr;
+	int rc;
+
+	memset(&kp, 0, sizeof(kp));
+	kp.symbol_name = name;
+	rc = register_kprobe(&kp);
+	if (rc != 0)
+		return NULL;
+
+	addr = minder_adjust_kprobe_addr(kp.addr);
+	unregister_kprobe(&kp);
+	return minder_validate_indirect_fn(addr, name);
+#else
+	(void)name;
+	return NULL;
+#endif
+}
+
+static void *lookup_fn(const char *name)
+{
+	if (g_kallsyms_lookup) {
+		void *addr = (void *)g_kallsyms_lookup(name);
+
+		return minder_validate_indirect_fn(addr, name);
+	}
+	return lookup_kprobe_fn(name);
+}
+
+static void *lookup_data(const char *name)
 {
 	if (!g_kallsyms_lookup)
 		return NULL;
@@ -85,45 +167,33 @@ static void *lookup_sym(const char *name)
 
 int minder_kdeps_init(void)
 {
-#ifdef CONFIG_KPROBES
-	struct kprobe kp;
-	int rc;
+	g_kallsyms_lookup =
+		(minder_kallsyms_fn_t)lookup_kprobe_fn("kallsyms_lookup_name");
+	if (!g_kallsyms_lookup)
+		pr_info("kallsyms_lookup_name unavailable or IBT-sealed; using per-symbol kprobe fallback\n");
 
-	memset(&kp, 0, sizeof(kp));
-	kp.symbol_name = "kallsyms_lookup_name";
-	rc = register_kprobe(&kp);
-	if (rc == 0) {
-		g_kallsyms_lookup = (minder_kallsyms_fn_t)kp.addr;
-		unregister_kprobe(&kp);
-	} else {
-		pr_warn("kallsyms_lookup_name kprobe failed (%d); optional hooks disabled\n",
-			rc);
-	}
-#endif
+	g_sec_mgr = (fn_sec_mgr_t)lookup_fn("security_binder_set_context_mgr");
+	g_sec_txn = (fn_sec_txn_t)lookup_fn("security_binder_transaction");
+	g_sec_txb = (fn_sec_txb_t)lookup_fn("security_binder_transfer_binder");
+	g_sec_txf = (fn_sec_txf_t)lookup_fn("security_binder_transfer_file");
 
-	g_sec_mgr = (fn_sec_mgr_t)lookup_sym("security_binder_set_context_mgr");
-	g_sec_txn = (fn_sec_txn_t)lookup_sym("security_binder_transaction");
-	g_sec_txb = (fn_sec_txb_t)lookup_sym("security_binder_transfer_binder");
-	g_sec_txf = (fn_sec_txf_t)lookup_sym("security_binder_transfer_file");
-
-	g_file_close_fd = (fn_file_close_fd_t)lookup_sym("file_close_fd");
+	g_file_close_fd = (fn_file_close_fd_t)lookup_fn("file_close_fd");
 	if (!g_file_close_fd)
 		g_close_fd_get_file =
-			(fn_close_fd_get_file_t)lookup_sym("close_fd_get_file");
+			(fn_close_fd_get_file_t)lookup_fn("close_fd_get_file");
 
-	g_task_work_add = (fn_task_work_add_t)lookup_sym("task_work_add");
+	g_task_work_add = (fn_task_work_add_t)lookup_fn("task_work_add");
 
 #if MINDER_HAS_ZAP_PAGE_RANGE_SINGLE
-	g_zap_single = (fn_zap_single_t)lookup_sym("zap_page_range_single");
+	g_zap_single = (fn_zap_single_t)lookup_fn("zap_page_range_single");
 #else
-	g_zap_range = (fn_zap_range_t)lookup_sym("zap_page_range");
+	g_zap_range = (fn_zap_range_t)lookup_fn("zap_page_range");
 #endif
 
-	g_mmput_async = (fn_mmput_async_t)lookup_sym("mmput_async");
 	g_task_tgid_nr_ns =
-		(fn_task_tgid_nr_ns_t)lookup_sym("task_tgid_nr_ns");
-	g_init_ipc_ns = (struct ipc_namespace *)lookup_sym("init_ipc_ns");
-	g_put_ipc_ns = (fn_put_ipc_ns_t)lookup_sym("put_ipc_ns");
+		(fn_task_tgid_nr_ns_t)lookup_fn("task_tgid_nr_ns");
+	g_init_ipc_ns = (struct ipc_namespace *)lookup_data("init_ipc_ns");
+	g_put_ipc_ns = (fn_put_ipc_ns_t)lookup_fn("put_ipc_ns");
 
 	return 0;
 }
@@ -253,10 +323,7 @@ void minder_kdep_mmput_async(struct mm_struct *mm)
 {
 	if (!mm)
 		return;
-	if (g_mmput_async)
-		g_mmput_async(mm);
-	else
-		mmput(mm);
+	mmput_async(mm);
 }
 
 pid_t minder_kdep_task_tgid_nr_ns(struct task_struct *tsk,
