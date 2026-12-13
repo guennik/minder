@@ -482,7 +482,7 @@ ${source_list:-_None attached in this run._}
 
 ## RPM Packages (Generic, openSUSE, PCLinuxOS, Mageia / OpenMandriva / ROSA)
 
-> Note: Use `generic` packages for other RPM-based distributions. PCLinuxOS packages use SysVinit `/etc/modprobe.preload.d/minder` with zero systemd dependencies.
+> Note: Use \`generic\` packages for other RPM-based distributions. PCLinuxOS packages use SysVinit \`/etc/modprobe.preload.d/minder\` with zero systemd dependencies.
 
 ${rpm_list:-_None attached in this run._}
 
