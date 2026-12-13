@@ -124,10 +124,14 @@ jobs:
             fi
           }
           rpmspec -P src-rpm/mandriva-family/dkms-minder.spec >/dev/null
-          rpmspec -P src-rpm/opensuse/minder-dkms.spec >/dev/null
+          rpmspec -P \
+            --define '_unitdir /usr/lib/systemd/system' \
+            --define '_modulesloaddir /usr/lib/modules-load.d' \
+            --define '_udevrulesdir /usr/lib/udev/rules.d' \
+            src-rpm/opensuse/minder-dkms.spec >/dev/null
           rpmspec -P \
             --define 'kernel_module_package_buildreqs kernel-syms' \
-            --define 'kernel_module_package(p:) %nil' \
+            --define 'kernel_module_package(n:p:x:c:) %nil' \
             --define 'flavors_to_build default longterm' \
             --define 'kernel_source() /usr/src/linux-obj/%{_target_cpu}/%1' \
             --define '_modulesloaddir /usr/lib/modules-load.d' \

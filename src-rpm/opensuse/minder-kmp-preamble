@@ -1,8 +1,9 @@
 Requires: kernel-%1
-Provides: anbox-kmp = %{version}-%{release}
-Provides: binder-kmp = %{version}-%{release}
+Supplements: (kernel-%1 and %{name})
+Provides: minder-kmp-%1 = %{version}
+Obsoletes: minder-kmp-%1 < %{version}
+Provides: binder-kmp-%1 = %{version}
+Obsoletes: binder-kmp-%1 < %{version}
+Provides: anbox-kmp-%1 = %{version}
+Obsoletes: anbox-kmp-%1 < %{version}
 Provides: kmod(binder_linux.ko)
-Conflicts: anbox-kmp
-Conflicts: binder-kmp
-Obsoletes: anbox-kmp < 2.0
-Obsoletes: anbox-kmp-%1 < 2.0

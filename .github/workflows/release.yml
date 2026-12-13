@@ -200,11 +200,11 @@ jobs:
               ;;
             opensuse-dkms)
               zypper --non-interactive refresh
-              zypper --non-interactive install -y rpm-build tar gzip xz
+              zypper --non-interactive install -y rpm-build systemd-rpm-macros tar gzip xz
               ;;
             opensuse-kmp)
               zypper --non-interactive refresh
-              zypper --non-interactive install -y rpm-build kernel-syms kernel-default-devel kernel-longterm-devel suse-kernel-rpm-scriptlets gcc gcc-c++ make kmod tar gzip xz binutils
+              zypper --non-interactive install -y rpm-build kernel-syms kernel-syms-longterm kernel-default-devel kernel-longterm-devel suse-kernel-rpm-scriptlets pesign-obs-integration gcc gcc-c++ make kmod tar gzip xz binutils
               ;;
             mageia|openmandriva)
               dnf install -y rpm-build tar gzip xz
