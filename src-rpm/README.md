@@ -4,7 +4,7 @@ This directory provides distribution-tailored RPM `.spec` files and source packa
 
 | Directory | Target Distributions | Packages | Init / Udev | Notes |
 | --- | --- | --- | --- | --- |
-| [opensuse/](opensuse/) | openSUSE Tumbleweed / Leap / MicroOS / SLES | `minder-kmp`, `minder-dkms` | `modules-load.d` + `udev` | OBS `%kernel_module_package` multi-flavour KMP + DKMS |
+| [opensuse/](opensuse/) | openSUSE Tumbleweed / Leap / MicroOS / SLES | `minder-kmp` (`default`, `longterm`), `minder-dkms` | `modules-load.d` + `udev` | OBS `%kernel_module_package` multi-flavour KMP (`kernel-default` & `kernel-longterm`) + DKMS |
 | [pclinuxos/](pclinuxos/) | PCLinuxOS | `dkms-minder` | `/etc/modprobe.preload.d/minder` + `udev` | SysVinit-only; zero systemd deps, macros, or unit paths |
 | [mandriva-family/](mandriva-family/) | Mageia, OpenMandriva Lx, ROSA Linux | `dkms-minder` | `modules-load.d` + `udev` | Safe `%mkrel` fallback; supports GCC and Clang kernels |
 | [generic/](generic/) | All other RPM-based Linux distributions | `minder-dkms`, `minder-source` | `modules-load.d` + `udev` | Zero vendor-specific macros; covers distros outside dedicated specs |

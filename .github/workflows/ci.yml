@@ -128,7 +128,7 @@ jobs:
           rpmspec -P \
             --define 'kernel_module_package_buildreqs kernel-syms' \
             --define 'kernel_module_package(p:) %nil' \
-            --define 'flavors_to_build default' \
+            --define 'flavors_to_build default longterm' \
             --define 'kernel_source() /usr/src/linux-obj/%{_target_cpu}/%1' \
             --define '_modulesloaddir /usr/lib/modules-load.d' \
             --define '_udevrulesdir /usr/lib/udev/rules.d' \

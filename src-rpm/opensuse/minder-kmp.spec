@@ -24,6 +24,7 @@ BuildRequires:  kmod
 Requires(post): kmod
 Requires(postun): kmod
 Supplements:    packageand(anbox:kernel-default)
+Supplements:    packageand(anbox:kernel-longterm)
 %kernel_module_package -p %{SOURCE1}
 
 %description

@@ -164,15 +164,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: opensuse-leap-15.6
-            family: suse
-            image: opensuse/leap:15.6
-            pkg: kernel-default-devel
-            compiler: gcc
           - target: opensuse-tumbleweed
             family: suse
             image: opensuse/tumbleweed
             pkg: kernel-default-devel
+            compiler: gcc
+          - target: opensuse-tumbleweed-longterm
+            family: suse
+            image: opensuse/tumbleweed
+            pkg: kernel-longterm-devel
             compiler: gcc
           - target: mageia-9
             family: mageia
@@ -210,7 +210,7 @@ jobs:
           set -euo pipefail
           ./scripts/set-version.sh "${{ needs.resolve-meta.outputs.version }}"
           kdir=""
-          for cand in /lib/modules/*/build /usr/src/linux-*-*/ /usr/src/kernels/*/; do
+          for cand in /lib/modules/*/build /usr/src/linux-obj/*/*/ /usr/src/linux-*-*/ /usr/src/kernels/*/; do
             [ -d "${cand}" ] || continue
             if [ -f "${cand}/Makefile" ] || [ -f "${cand}/Kbuild" ]; then
               kdir="${cand%/}"
