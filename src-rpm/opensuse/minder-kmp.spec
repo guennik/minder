@@ -1,5 +1,5 @@
 #
-# spec file for package minder-dkms
+# spec file for package minder-kmp
 #
 # Copyright (c) 2026 James Ed Randson <jimedrand@disroot.org>
 #
