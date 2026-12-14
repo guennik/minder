@@ -213,17 +213,17 @@ enum minder_wait_result minder_pal_condvar_wait_spin(
 
 void minder_pal_condvar_notify_one(minder_pal_condvar_t *cv)
 {
-	wake_up_interruptible(&cv->wq);
+	wake_up(&cv->wq);
 }
 
 void minder_pal_condvar_notify_sync(minder_pal_condvar_t *cv)
 {
-	__wake_up_sync_key(&cv->wq, TASK_INTERRUPTIBLE, poll_to_key(0));
+	__wake_up_sync_key(&cv->wq, TASK_NORMAL, poll_to_key(0));
 }
 
 void minder_pal_condvar_notify_all(minder_pal_condvar_t *cv)
 {
-	wake_up_interruptible_all(&cv->wq);
+	wake_up_all(&cv->wq);
 }
 
 /* -------------------------------------------------------------------------
@@ -379,7 +379,7 @@ int32_t minder_pal_current_tgid(void)
 
 uint32_t minder_pal_current_euid(void)
 {
-	return from_kuid_munged(current_user_ns(), current_euid());
+	return __kuid_val(current_euid());
 }
 
 uint32_t minder_pal_uid_in_current_ns(uint32_t raw_uid)

@@ -108,6 +108,7 @@ public:
 
 	static void set_lsm_policy(const LsmPolicy &policy);
 	static void set_fault_addr(uint64_t bad_addr);
+	static void set_uid_ns_offset(uint32_t base_host_uid);
 
 	static void set_netlink_listeners(bool active);
 	static std::vector<RecordedNlReport> netlink_reports();

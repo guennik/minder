@@ -166,8 +166,7 @@ struct ScatterGatherState {
 int ThreadError::do_work(Thread &, BinderReturnWriter &writer,
 			 bool *out_continue) noexcept
 {
-	uint32_t code = error_code_.load(__ATOMIC_RELAXED);
-	error_code_.store(MINDER_BR_OK, __ATOMIC_RELAXED);
+	uint32_t code = error_code_.exchange(MINDER_BR_OK, __ATOMIC_ACQ_REL);
 	int rc = writer.write_code(code);
 	if (rc != 0)
 		return rc;

@@ -64,7 +64,7 @@ struct minder_pal_file {
 
 struct PageSlot {
 	bool resident = false;
-	uint32_t use_count = 0;
+	bool in_use = false;
 };
 
 struct minder_pal_page_range {
@@ -106,6 +106,7 @@ struct GlobalState {
 	std::mutex lsm_m;
 	minder::testing::LsmPolicy lsm;
 	uint64_t fault_addr = 0;
+	uint32_t uid_ns_offset = 0;
 
 	std::mutex nl_m;
 	bool nl_listeners = true;
@@ -240,6 +241,7 @@ void TestHarness::reset()
 		std::lock_guard<std::mutex> lk(g.lsm_m);
 		g.lsm = LsmPolicy{};
 		g.fault_addr = 0;
+		g.uid_ns_offset = 0;
 	}
 	{
 		std::lock_guard<std::mutex> lk(g.nl_m);
@@ -399,7 +401,7 @@ size_t TestHarness::simulate_shrinker_reclaim()
 	for (auto *pr : snapshot) {
 		std::lock_guard<std::mutex> lk(pr->lock);
 		for (size_t i = 0; i < pr->num_pages; ++i) {
-			if (pr->pages[i].resident && pr->pages[i].use_count == 0) {
+			if (pr->pages[i].resident && !pr->pages[i].in_use) {
 				pr->pages[i].resident = false;
 				std::memset(pr->base + i * kPageSize, 0, kPageSize);
 				++reclaimed;
@@ -431,7 +433,7 @@ size_t TestHarness::total_in_use_pages()
 	for (auto *pr : g.page_ranges) {
 		std::lock_guard<std::mutex> lk2(pr->lock);
 		for (const auto &p : pr->pages)
-			if (p.use_count > 0)
+			if (p.in_use)
 				++cnt;
 	}
 	return cnt;
@@ -449,6 +451,13 @@ void TestHarness::set_fault_addr(uint64_t bad_addr)
 	auto &g = gs();
 	std::lock_guard<std::mutex> lk(g.lsm_m);
 	g.fault_addr = bad_addr;
+}
+
+void TestHarness::set_uid_ns_offset(uint32_t base_host_uid)
+{
+	auto &g = gs();
+	std::lock_guard<std::mutex> lk(g.lsm_m);
+	g.uid_ns_offset = base_host_uid;
 }
 
 void TestHarness::set_netlink_listeners(bool active)
@@ -797,7 +806,13 @@ uint32_t minder_pal_current_euid(void)
 
 uint32_t minder_pal_uid_in_current_ns(uint32_t raw_uid)
 {
-	return raw_uid;
+	auto &g = gs();
+	std::lock_guard<std::mutex> lk(g.lsm_m);
+	if (g.uid_ns_offset == 0)
+		return raw_uid;
+	if (raw_uid < g.uid_ns_offset)
+		return 65534U;
+	return raw_uid - g.uid_ns_offset;
 }
 
 minder_pal_cred_t *minder_pal_cred_from_file(void *os_file)
@@ -1092,7 +1107,7 @@ int minder_pal_page_range_use(minder_pal_page_range_t *pr,
 			std::memset(pr->base + i * kPageSize, 0, kPageSize);
 			pr->pages[i].resident = true;
 		}
-		pr->pages[i].use_count++;
+		pr->pages[i].in_use = true;
 	}
 	return 0;
 }
@@ -1107,8 +1122,7 @@ void minder_pal_page_range_stop_using(minder_pal_page_range_t *pr,
 	if (!pr->base || end_page > pr->num_pages || start_page > end_page)
 		return;
 	for (size_t i = start_page; i < end_page; ++i) {
-		if (pr->pages[i].use_count > 0)
-			pr->pages[i].use_count--;
+		pr->pages[i].in_use = false;
 	}
 }
 

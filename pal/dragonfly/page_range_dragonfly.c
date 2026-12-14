@@ -166,7 +166,7 @@ int minder_pal_page_range_use(minder_pal_page_range_t *pr,
 			}
 			pr->pages[i] = pg;
 		}
-		pr->use_counts[i]++;
+		pr->use_counts[i] = 1;
 		lockmgr(&pr->lk, LK_RELEASE);
 	}
 	return 0;
@@ -188,10 +188,8 @@ void minder_pal_page_range_stop_using(minder_pal_page_range_t *pr,
 	}
 	if (end_page > pr->num_pages)
 		end_page = pr->num_pages;
-	for (i = start_page; i < end_page; ++i) {
-		if (pr->use_counts[i] > 0)
-			pr->use_counts[i]--;
-	}
+	for (i = start_page; i < end_page; ++i)
+		pr->use_counts[i] = 0;
 	lockmgr(&pr->lk, LK_RELEASE);
 }
 

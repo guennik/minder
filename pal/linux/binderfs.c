@@ -18,6 +18,7 @@
 #include <linux/idr.h>
 #include <linux/ipc_namespace.h>
 #include <linux/kdev_t.h>
+#include <linux/list.h>
 #include <linux/module.h>
 #include <linux/mount.h>
 #include <linux/namei.h>
@@ -57,8 +58,16 @@ static dev_t g_binderfs_dev;
 static bool g_chrdev_allocated;
 static bool g_fs_registered;
 static DEFINE_IDA(g_binderfs_minors);
+struct minder_proc_log_entry {
+	struct list_head node;
+	struct dentry *dentry;
+	struct super_block *sb;
+	bool alive;
+};
+
 static DEFINE_MUTEX(g_binderfs_minors_mutex);
 static DEFINE_MUTEX(g_proc_log_mutex);
+static LIST_HEAD(g_proc_log_entries);
 static struct dentry *g_active_proc_log_dir;
 static const char *g_devices_param = "binder,hwbinder,vndbinder";
 static char g_fs_name_buf[64] = "binder";
@@ -319,7 +328,7 @@ static const struct file_operations minder_ctl_fops = {
 	.owner = THIS_MODULE,
 	.open = nonseekable_open,
 	.unlocked_ioctl = minder_ctl_ioctl,
-	.compat_ioctl = minder_ctl_ioctl,
+	.compat_ioctl = compat_ptr_ioctl,
 	.llseek = noop_llseek,
 };
 
@@ -422,46 +431,73 @@ DEFINE_SHOW_ATTRIBUTE(minder_log_proc);
 void *minder_pal_proc_log_create(void *os_inode, int32_t pid)
 {
 	char name[16];
+	struct minder_proc_log_entry *entry;
 	struct dentry *dir, *d;
 	(void)os_inode;
+
+	entry = kzalloc(sizeof(*entry), GFP_KERNEL);
+	if (!entry)
+		return NULL;
+	INIT_LIST_HEAD(&entry->node);
 
 	snprintf(name, sizeof(name), "%d", pid);
 	mutex_lock(&g_proc_log_mutex);
 	dir = g_active_proc_log_dir;
 	if (!dir || d_unlinked(dir)) {
 		mutex_unlock(&g_proc_log_mutex);
+		kfree(entry);
 		return NULL;
 	}
 	d = minder_create_file(dir, name, &minder_log_proc_fops,
 			       (void *)(long)pid);
-	mutex_unlock(&g_proc_log_mutex);
-	if (IS_ERR(d))
+	if (IS_ERR(d)) {
+		mutex_unlock(&g_proc_log_mutex);
+		kfree(entry);
 		return NULL;
-	return d;
+	}
+	entry->dentry = d;
+	entry->sb = dir->d_sb;
+	entry->alive = true;
+	list_add_tail(&entry->node, &g_proc_log_entries);
+	mutex_unlock(&g_proc_log_mutex);
+	return entry;
 }
 
 void minder_pal_proc_log_destroy(void *handle)
 {
-	struct dentry *d = (struct dentry *)handle;
-	struct dentry *parent;
-	struct inode *p_inode;
+	struct minder_proc_log_entry *entry =
+		(struct minder_proc_log_entry *)handle;
+	struct dentry *d = NULL;
 
-	if (!d)
+	if (!entry)
 		return;
-#if defined(MINDER_BINDERFS_API_70)
-	simple_recursive_removal(d, NULL);
-#else
-	parent = dget_parent(d);
-	p_inode = d_inode(parent);
-	if (p_inode) {
-		inode_lock(p_inode);
-		simple_unlink(p_inode, d);
-		d_delete(d);
-		inode_unlock(p_inode);
+
+	mutex_lock(&g_proc_log_mutex);
+	if (entry->alive) {
+		d = entry->dentry;
+		entry->dentry = NULL;
+		entry->alive = false;
 	}
-	dput(parent);
-	dput(d);
+	list_del_init(&entry->node);
+	mutex_unlock(&g_proc_log_mutex);
+
+	if (d) {
+#if defined(MINDER_BINDERFS_API_70)
+		simple_recursive_removal(d, NULL);
+#else
+		struct dentry *parent = dget_parent(d);
+		struct inode *p_inode = d_inode(parent);
+		if (p_inode) {
+			inode_lock(p_inode);
+			simple_unlink(p_inode, d);
+			d_delete(d);
+			inode_unlock(p_inode);
+		}
+		dput(parent);
+		dput(d);
 #endif
+	}
+	kfree(entry);
 }
 
 static int minder_init_features(struct super_block *sb)
@@ -687,7 +723,8 @@ static int minder_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_fs_info = info;
 
 #ifdef CONFIG_IPC_NS
-	if (current->nsproxy && current->nsproxy->ipc_ns)
+	if (minder_kdep_has_ipc_ns() && current->nsproxy &&
+	    current->nsproxy->ipc_ns)
 		info->ipc_ns = get_ipc_ns(current->nsproxy->ipc_ns);
 #endif
 	info->root_gid = make_kgid(sb->s_user_ns, 0);
@@ -775,10 +812,18 @@ static int minder_init_fs_context(struct fs_context *fc)
 static void minder_kill_sb(struct super_block *sb)
 {
 	struct minder_binderfs_info *info = MINDER_SB(sb);
+	struct minder_proc_log_entry *entry, *tmp;
 
 	mutex_lock(&g_proc_log_mutex);
 	if (info && info->proc_log_dir == g_active_proc_log_dir)
 		g_active_proc_log_dir = NULL;
+	list_for_each_entry_safe(entry, tmp, &g_proc_log_entries, node) {
+		if (entry->sb == sb) {
+			entry->alive = false;
+			entry->dentry = NULL;
+			list_del_init(&entry->node);
+		}
+	}
 	mutex_unlock(&g_proc_log_mutex);
 
 	kill_anon_super(sb);

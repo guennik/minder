@@ -8,6 +8,7 @@
 #include "compat.h"
 #include "kdeps.h"
 
+#include <linux/compiler_types.h>
 #include <linux/kprobes.h>
 #include <linux/sched/mm.h>
 #include <linux/sched/task.h>
@@ -21,6 +22,12 @@
 #if defined(CONFIG_X86_KERNEL_IBT) && defined(CONFIG_X86_64)
 #include <asm/cpufeature.h>
 #include <asm/ibt.h>
+#elif defined(CONFIG_ARM64_BTI_KERNEL) && defined(CONFIG_ARM64)
+#include <asm/cpufeature.h>
+#endif
+
+#ifndef __nocfi
+#define __nocfi
 #endif
 
 typedef unsigned long (*minder_kallsyms_fn_t)(const char *name);
@@ -102,6 +109,22 @@ static void *minder_adjust_kprobe_addr(void *addr)
 	return addr;
 }
 
+#if defined(CONFIG_ARM64_BTI_KERNEL) && defined(CONFIG_ARM64)
+/* ARMv8.5-A BTI c / BTI jc / PACIASP / PACIBSP indirect-call landing pads */
+#define MINDER_ARM64_INSN_BTI_C		0xd503245fU
+#define MINDER_ARM64_INSN_BTI_JC	0xd50324dfU
+#define MINDER_ARM64_INSN_PACIASP	0xd503233fU
+#define MINDER_ARM64_INSN_PACIBSP	0xd503237fU
+
+static inline bool minder_arm64_is_bti_target(u32 insn)
+{
+	return insn == MINDER_ARM64_INSN_BTI_C ||
+	       insn == MINDER_ARM64_INSN_BTI_JC ||
+	       insn == MINDER_ARM64_INSN_PACIASP ||
+	       insn == MINDER_ARM64_INSN_PACIBSP;
+}
+#endif
+
 static void *minder_validate_indirect_fn(void *addr, const char *name)
 {
 	if (!addr)
@@ -114,6 +137,18 @@ static void *minder_validate_indirect_fn(void *addr, const char *name)
 					     sizeof(first_insn)) != 0 ||
 		    first_insn != gen_endbr()) {
 			pr_info("skipping IBT-sealed indirect hook '%s' (no ENDBR64)\n",
+				name);
+			return NULL;
+		}
+	}
+#elif defined(CONFIG_ARM64_BTI_KERNEL) && defined(CONFIG_ARM64)
+	if (system_supports_bti()) {
+		__le32 raw_insn = 0;
+
+		if (copy_from_kernel_nofault(&raw_insn, addr,
+					     sizeof(raw_insn)) != 0 ||
+		    !minder_arm64_is_bti_target(le32_to_cpu(raw_insn))) {
+			pr_info("skipping non-BTI indirect hook '%s' (no BTI/PAC landing pad)\n",
 				name);
 			return NULL;
 		}
@@ -146,7 +181,7 @@ static void *lookup_kprobe_fn(const char *name)
 #endif
 }
 
-static void *lookup_fn(const char *name)
+static void * __nocfi lookup_fn(const char *name)
 {
 	if (g_kallsyms_lookup) {
 		void *addr = (void *)g_kallsyms_lookup(name);
@@ -156,7 +191,7 @@ static void *lookup_fn(const char *name)
 	return lookup_kprobe_fn(name);
 }
 
-static void *lookup_data(const char *name)
+static void * __nocfi lookup_data(const char *name)
 {
 	if (!g_kallsyms_lookup)
 		return NULL;
@@ -202,7 +237,7 @@ static inline struct task_struct *cred_task_fallback(const struct cred *c)
 }
 #endif
 
-int minder_kdep_security_binder_set_context_mgr(const struct cred *mgr)
+int __nocfi minder_kdep_security_binder_set_context_mgr(const struct cred *mgr)
 {
 #ifdef CONFIG_SECURITY
 	if (!g_sec_mgr)
@@ -218,8 +253,8 @@ int minder_kdep_security_binder_set_context_mgr(const struct cred *mgr)
 #endif
 }
 
-int minder_kdep_security_binder_transaction(const struct cred *from,
-					    const struct cred *to)
+int __nocfi minder_kdep_security_binder_transaction(const struct cred *from,
+						    const struct cred *to)
 {
 #ifdef CONFIG_SECURITY
 	if (!g_sec_txn)
@@ -238,8 +273,8 @@ int minder_kdep_security_binder_transaction(const struct cred *from,
 #endif
 }
 
-int minder_kdep_security_binder_transfer_binder(const struct cred *from,
-						const struct cred *to)
+int __nocfi minder_kdep_security_binder_transfer_binder(const struct cred *from,
+							const struct cred *to)
 {
 #ifdef CONFIG_SECURITY
 	if (!g_sec_txb)
@@ -258,9 +293,9 @@ int minder_kdep_security_binder_transfer_binder(const struct cred *from,
 #endif
 }
 
-int minder_kdep_security_binder_transfer_file(const struct cred *from,
-					      const struct cred *to,
-					      const struct file *file)
+int __nocfi minder_kdep_security_binder_transfer_file(const struct cred *from,
+						      const struct cred *to,
+						      const struct file *file)
 {
 #ifdef CONFIG_SECURITY
 	if (!g_sec_txf)
@@ -286,7 +321,7 @@ bool minder_kdep_has_close_fd_get_file(void)
 	return g_file_close_fd != NULL || g_close_fd_get_file != NULL;
 }
 
-struct file *minder_kdep_close_fd_get_file(unsigned int fd)
+struct file * __nocfi minder_kdep_close_fd_get_file(unsigned int fd)
 {
 	if (g_file_close_fd)
 		return g_file_close_fd(fd);
@@ -298,9 +333,9 @@ struct file *minder_kdep_close_fd_get_file(unsigned int fd)
 	return NULL;
 }
 
-int minder_kdep_task_work_add(struct task_struct *task,
-			      struct callback_head *twork,
-			      enum task_work_notify_mode mode)
+int __nocfi minder_kdep_task_work_add(struct task_struct *task,
+				      struct callback_head *twork,
+				      enum task_work_notify_mode mode)
 {
 	if (!g_task_work_add)
 		return -ENOSYS;
@@ -316,9 +351,9 @@ bool minder_kdep_can_zap_pages(void)
 #endif
 }
 
-void minder_kdep_zap_page_range_single(struct vm_area_struct *vma,
-				       unsigned long address,
-				       unsigned long size)
+void __nocfi minder_kdep_zap_page_range_single(struct vm_area_struct *vma,
+					       unsigned long address,
+					       unsigned long size)
 {
 #if MINDER_HAS_ZAP_PAGE_RANGE_SINGLE
 	if (g_zap_single)
@@ -360,7 +395,7 @@ struct ipc_namespace *minder_kdep_init_ipc_ns(void)
 	return g_init_ipc_ns;
 }
 
-void minder_kdep_put_ipc_ns(struct ipc_namespace *ns)
+void __nocfi minder_kdep_put_ipc_ns(struct ipc_namespace *ns)
 {
 	if (ns && g_put_ipc_ns)
 		g_put_ipc_ns(ns);

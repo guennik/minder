@@ -26,13 +26,13 @@ jobs:
           sudo apt-get install -y g++ clang make binutils
 
       - name: Run GCC host test suite
-        run: make test
+        run: timeout 180 make test TEST_VERBOSE=1
 
       - name: Run GCC ASan + LeakSanitizer + UBSan suite
-        run: make test-asan
+        run: timeout 180 make test-asan TEST_VERBOSE=1
 
       - name: Run Clang++ host test suite
-        run: make test-clang
+        run: timeout 180 make test-clang TEST_VERBOSE=1
 
       - name: Verify freestanding core objects (GCC & Clang)
         run: |
@@ -150,5 +150,9 @@ jobs:
           fi
           if ! grep -q 'tests/test_minder\.cpp$' <<< "${tar_list}"; then
             echo "Expected tests/test_minder.cpp missing from source tarball" >&2
+            exit 1
+          fi
+          if ! grep -q 'tests/aidl_parcel\.hpp$' <<< "${tar_list}"; then
+            echo "Expected tests/aidl_parcel.hpp missing from source tarball" >&2
             exit 1
           fi

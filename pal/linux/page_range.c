@@ -13,6 +13,7 @@
 #include <linux/highmem.h>
 #include <linux/list_lru.h>
 #include <linux/mm.h>
+#include <linux/mutex.h>
 #include <linux/sched/mm.h>
 #include <linux/shrinker.h>
 #include <linux/slab.h>
@@ -25,18 +26,19 @@ struct minder_lru_page {
 	struct page *page;
 	struct minder_pal_page_range *range;
 	size_t page_index;
-	unsigned int use_count;
+	bool in_use;
 };
 
 struct minder_pal_page_range {
 	spinlock_t lock;
+	struct mutex map_lock;
 	struct mm_struct *mm;
 	struct vm_area_struct *vma;
 	unsigned long vma_addr;
 	size_t size;
 	size_t num_pages;
 	struct minder_lru_page *pages;
-	struct rcu_head rcu;
+	bool destroying;
 };
 
 static struct list_lru g_minder_lru;
@@ -98,23 +100,30 @@ static enum lru_status minder_lru_free_page(struct list_head *item,
 	if (!spin_trylock(&pr->lock))
 		return LRU_SKIP;
 
-	if (lp->use_count > 0 || !lp->page) {
+	if (pr->destroying || lp->in_use || !lp->page) {
 		spin_unlock(&pr->lock);
+		return LRU_SKIP;
+	}
+
+	mm = pr->mm;
+	if (mm && !mmget_not_zero(mm))
+		mm = NULL;
+
+	if (mm && !mmap_read_trylock(mm)) {
+		spin_unlock(&pr->lock);
+		minder_kdep_mmput_async(mm);
 		return LRU_SKIP;
 	}
 
 	page = lp->page;
 	lp->page = NULL;
-	mm = pr->mm;
-	if (mm && !mmget_not_zero(mm))
-		mm = NULL;
 	addr = pr->vma_addr + lp->page_index * PAGE_SIZE;
 
 	list_lru_isolate(lru, item);
 	spin_unlock(&pr->lock);
 
 	/*
-	 * Must drop LRU lock before mmap_read_trylock + zap.
+	 * Must drop LRU lock before zapping PTEs and freeing the page.
 	 * On >= 6.13, caller expects LRU lock unlocked on LRU_REMOVED_RETRY.
 	 * On < 6.13, caller expects LRU lock re-locked before returning.
 	 */
@@ -125,14 +134,12 @@ static enum lru_status minder_lru_free_page(struct list_head *item,
 #endif
 
 	if (mm) {
-		if (mmap_read_trylock(mm)) {
-			vma = vma_lookup(mm, addr);
-			if (vma && vma->vm_ops == &minder_vm_ops) {
-				minder_kdep_zap_page_range_single(
-					vma, addr, PAGE_SIZE);
-			}
-			mmap_read_unlock(mm);
+		vma = vma_lookup(mm, addr);
+		if (vma && vma->vm_ops == &minder_vm_ops) {
+			minder_kdep_zap_page_range_single(
+				vma, addr, PAGE_SIZE);
 		}
+		mmap_read_unlock(mm);
 		minder_kdep_mmput_async(mm);
 	}
 
@@ -219,37 +226,51 @@ size_t minder_pal_page_size(void)
 minder_pal_page_range_t *minder_pal_page_range_create(void)
 {
 	struct minder_pal_page_range *pr = kzalloc(sizeof(*pr), GFP_KERNEL);
-	if (pr)
+	if (pr) {
 		spin_lock_init(&pr->lock);
+		mutex_init(&pr->map_lock);
+	}
 	return pr;
 }
 
 void minder_pal_page_range_destroy(minder_pal_page_range_t *pr)
 {
+	struct minder_lru_page *pages;
+	struct mm_struct *mm;
 	size_t i;
 
 	if (!pr)
 		return;
 
+	spin_lock(&pr->lock);
+	pr->destroying = true;
 	if (pr->pages) {
 		for (i = 0; i < pr->num_pages; ++i) {
-			if (pr->pages[i].page) {
+			struct page *pg = pr->pages[i].page;
+			pr->pages[i].in_use = false;
+			if (pg) {
+				pr->pages[i].page = NULL;
 				if (g_lru_inited)
 					minder_list_lru_del(&g_minder_lru,
 							    &pr->pages[i].lru);
-				__free_page(pr->pages[i].page);
-				pr->pages[i].page = NULL;
+				__free_page(pg);
 			}
 		}
-		kvfree(pr->pages);
-		pr->pages = NULL;
 	}
+	pages = pr->pages;
+	pr->pages = NULL;
+	pr->num_pages = 0;
+	mm = pr->mm;
+	pr->mm = NULL;
+	spin_unlock(&pr->lock);
 
-	if (pr->mm) {
-		mmdrop(pr->mm);
-		pr->mm = NULL;
-	}
+	if (pages)
+		kvfree(pages);
 
+	if (mm)
+		mmdrop(mm);
+
+	mutex_destroy(&pr->map_lock);
 	kfree(pr);
 }
 
@@ -322,21 +343,42 @@ static int ensure_page_mapped(struct minder_pal_page_range *pr,
 {
 	struct page *pg;
 	struct mm_struct *mm = NULL;
+	struct vm_area_struct *vma;
 	unsigned long addr;
 	int rc;
 
 	spin_lock(&pr->lock);
-	if (!pr->pages || page_idx >= pr->num_pages) {
+	if (pr->destroying || !pr->pages || page_idx >= pr->num_pages) {
 		spin_unlock(&pr->lock);
 		return -EINVAL;
 	}
 	if (pr->pages[page_idx].page) {
 		*out_page = pr->pages[page_idx].page;
-		if (pr->pages[page_idx].use_count == 0 && g_lru_inited)
+		if (!pr->pages[page_idx].in_use && g_lru_inited)
 			minder_list_lru_del(&g_minder_lru,
 					    &pr->pages[page_idx].lru);
-		pr->pages[page_idx].use_count++;
+		pr->pages[page_idx].in_use = true;
 		spin_unlock(&pr->lock);
+		return 0;
+	}
+	spin_unlock(&pr->lock);
+
+	mutex_lock(&pr->map_lock);
+
+	spin_lock(&pr->lock);
+	if (pr->destroying || !pr->pages || page_idx >= pr->num_pages) {
+		spin_unlock(&pr->lock);
+		mutex_unlock(&pr->map_lock);
+		return -EINVAL;
+	}
+	if (pr->pages[page_idx].page) {
+		*out_page = pr->pages[page_idx].page;
+		if (!pr->pages[page_idx].in_use && g_lru_inited)
+			minder_list_lru_del(&g_minder_lru,
+					    &pr->pages[page_idx].lru);
+		pr->pages[page_idx].in_use = true;
+		spin_unlock(&pr->lock);
+		mutex_unlock(&pr->map_lock);
 		return 0;
 	}
 	mm = pr->mm;
@@ -345,56 +387,58 @@ static int ensure_page_mapped(struct minder_pal_page_range *pr,
 	addr = pr->vma_addr + page_idx * PAGE_SIZE;
 	spin_unlock(&pr->lock);
 
-	if (!mm)
+	if (!mm) {
+		mutex_unlock(&pr->map_lock);
 		return -ESRCH;
+	}
 
 	pg = alloc_page(GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO);
 	if (!pg) {
 		mmput(mm);
+		mutex_unlock(&pr->map_lock);
 		return -ENOMEM;
 	}
 
 	mmap_read_lock(mm);
-	{
-		struct vm_area_struct *vma = vma_lookup(mm, addr);
-		if (!vma || vma->vm_ops != &minder_vm_ops) {
-			mmap_read_unlock(mm);
-			mmput(mm);
-			__free_page(pg);
-			return -EFAULT;
-		}
-
-		spin_lock(&pr->lock);
-		if (pr->pages[page_idx].page) {
-			/* Lost race to another thread; discard our page and reuse. */
-			*out_page = pr->pages[page_idx].page;
-			if (pr->pages[page_idx].use_count == 0 && g_lru_inited)
-				minder_list_lru_del(&g_minder_lru,
-						    &pr->pages[page_idx].lru);
-			pr->pages[page_idx].use_count++;
-			spin_unlock(&pr->lock);
-			mmap_read_unlock(mm);
-			mmput(mm);
-			__free_page(pg);
-			return 0;
-		}
-
-		rc = vm_insert_page(vma, addr, pg);
-		if (rc != 0) {
-			spin_unlock(&pr->lock);
-			mmap_read_unlock(mm);
-			mmput(mm);
-			__free_page(pg);
-			return rc;
-		}
-
-		pr->pages[page_idx].page = pg;
-		pr->pages[page_idx].use_count++;
-		*out_page = pg;
-		spin_unlock(&pr->lock);
+	vma = vma_lookup(mm, addr);
+	if (!vma || vma->vm_ops != &minder_vm_ops) {
+		mmap_read_unlock(mm);
+		mmput(mm);
+		__free_page(pg);
+		mutex_unlock(&pr->map_lock);
+		return -EFAULT;
 	}
+
+	/*
+	 * vm_insert_page() can allocate PTEs (sleepable), so call it with only
+	 * map_lock + mmap_read_lock held, never under pr->lock.
+	 */
+	rc = vm_insert_page(vma, addr, pg);
+	if (rc != 0) {
+		mmap_read_unlock(mm);
+		mmput(mm);
+		__free_page(pg);
+		mutex_unlock(&pr->map_lock);
+		return rc;
+	}
+
+	spin_lock(&pr->lock);
+	if (pr->destroying || !pr->pages || page_idx >= pr->num_pages) {
+		spin_unlock(&pr->lock);
+		mmap_read_unlock(mm);
+		mmput(mm);
+		__free_page(pg);
+		mutex_unlock(&pr->map_lock);
+		return -EINVAL;
+	}
+	pr->pages[page_idx].page = pg;
+	pr->pages[page_idx].in_use = true;
+	*out_page = pg;
+	spin_unlock(&pr->lock);
+
 	mmap_read_unlock(mm);
 	mmput(mm);
+	mutex_unlock(&pr->map_lock);
 	return 0;
 }
 
@@ -410,10 +454,8 @@ int minder_pal_page_range_use(minder_pal_page_range_t *pr,
 	for (i = start_page; i < end_page; ++i) {
 		struct page *pg = NULL;
 		int rc = ensure_page_mapped(pr, i, &pg);
-		if (rc != 0) {
-			minder_pal_page_range_stop_using(pr, start_page, i);
+		if (rc != 0)
 			return rc;
-		}
 	}
 	return 0;
 }
@@ -428,7 +470,7 @@ void minder_pal_page_range_stop_using(minder_pal_page_range_t *pr,
 		return;
 
 	spin_lock(&pr->lock);
-	if (!pr->pages) {
+	if (pr->destroying || !pr->pages) {
 		spin_unlock(&pr->lock);
 		return;
 	}
@@ -436,10 +478,9 @@ void minder_pal_page_range_stop_using(minder_pal_page_range_t *pr,
 		end_page = pr->num_pages;
 
 	for (i = start_page; i < end_page; ++i) {
-		if (pr->pages[i].use_count > 0) {
-			pr->pages[i].use_count--;
-			if (pr->pages[i].use_count == 0 &&
-			    pr->pages[i].page && g_lru_inited &&
+		if (pr->pages[i].in_use) {
+			pr->pages[i].in_use = false;
+			if (pr->pages[i].page && g_lru_inited &&
 			    minder_kdep_can_zap_pages()) {
 				minder_list_lru_add(&g_minder_lru,
 						    &pr->pages[i].lru);

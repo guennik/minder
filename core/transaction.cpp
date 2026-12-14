@@ -218,16 +218,14 @@ RefPtr<Transaction> Transaction::find_from(const Thread *thread) const noexcept
 
 void Transaction::set_outstanding(ProcessInner &to_process) noexcept
 {
-	if (!is_outstanding_.load(__ATOMIC_RELAXED)) {
-		is_outstanding_.store(true, __ATOMIC_RELAXED);
+	if (!is_outstanding_.exchange(true, __ATOMIC_ACQ_REL)) {
 		to_process.add_outstanding_txn();
 	}
 }
 
 void Transaction::drop_outstanding_txn() noexcept
 {
-	if (is_outstanding_.load(__ATOMIC_RELAXED)) {
-		is_outstanding_.store(false, __ATOMIC_RELAXED);
+	if (is_outstanding_.exchange(false, __ATOMIC_ACQ_REL)) {
 		if (to)
 			to->drop_outstanding_txn();
 	}

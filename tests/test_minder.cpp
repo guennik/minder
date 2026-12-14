@@ -3,11 +3,14 @@
  * Minder Binder IPC - Comprehensive Host C++17 Verification Suite
  */
 
+#include "aidl_parcel.hpp"
 #include "minder_core.h"
 #include "minder_pal.h"
 #include "minder_uapi.h"
 #include "pal_userspace.hpp"
 #include "range_alloc.hpp"
+#include "thread.hpp"
+#include "transaction.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -25,6 +28,49 @@ namespace {
 
 int g_tests_run = 0;
 int g_tests_failed = 0;
+
+/* Mandatory developer verbosity: on by default; MINDER_TEST_VERBOSE=0 or -q disables. */
+bool g_verbose = true;
+constexpr int kWatchdogSeconds = 15;
+
+using SteadyClock = std::chrono::steady_clock;
+const SteadyClock::time_point g_t0 = SteadyClock::now();
+std::atomic<long long> g_test_deadline_ms{0};
+std::atomic<bool> g_watchdog_stop{false};
+const char *g_current_test = "(none)";
+char g_last_step[256] = "(none)";
+
+long long now_ms()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		       SteadyClock::now() - g_t0).count();
+}
+
+#define VERBOSE_LOG(...)                                                      \
+	do {                                                                  \
+		std::snprintf(g_last_step, sizeof(g_last_step), __VA_ARGS__); \
+		if (g_verbose) {                                              \
+			std::printf("    [STEP %6lld ms] %s\n", now_ms(),     \
+				    g_last_step);                             \
+			std::fflush(stdout);                                  \
+		}                                                             \
+	} while (0)
+
+void watchdog_loop()
+{
+	while (!g_watchdog_stop.load()) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		long long dl = g_test_deadline_ms.load();
+		if (dl != 0 && now_ms() > dl) {
+			std::fprintf(stderr,
+				     "\nWATCHDOG: test '%s' exceeded %d s; last step: %s\n",
+				     g_current_test, kWatchdogSeconds,
+				     g_last_step);
+			std::fflush(stderr);
+			std::_Exit(124);
+		}
+	}
+}
 
 #define ASSERT_TRUE(cond)                                                     \
 	do {                                                                  \
@@ -66,14 +112,22 @@ int g_tests_failed = 0;
 #define RUN_TEST(fn)                                                          \
 	do {                                                                  \
 		++g_tests_run;                                                \
+		g_current_test = #fn;                                         \
 		std::printf("  [RUN ] %s\n", #fn);                            \
 		std::fflush(stdout);                                          \
-		if (!fn()) {                                                  \
+		long long t_start_ = now_ms();                                \
+		g_test_deadline_ms.store(t_start_ + kWatchdogSeconds * 1000LL); \
+		bool ok_ = fn();                                              \
+		g_test_deadline_ms.store(0);                                  \
+		if (!ok_) {                                                   \
 			++g_tests_failed;                                     \
-			std::printf("  [FAIL] %s\n", #fn);                    \
+			std::printf("  [FAIL] %s (%lld ms)\n", #fn,           \
+				    now_ms() - t_start_);                     \
 		} else {                                                      \
-			std::printf("  [PASS] %s\n", #fn);                    \
+			std::printf("  [PASS] %s (%lld ms)\n", #fn,           \
+				    now_ms() - t_start_);                     \
 		}                                                             \
+		std::fflush(stdout);                                          \
 	} while (0)
 
 struct ClientHandle {
@@ -1630,11 +1684,610 @@ bool test_extended_error_shrinker_and_debug()
 	return true;
 }
 
+/* -------------------------------------------------------------------------
+ * Group 12: Multi-Allocation Shared-Page Shrinker Regression (Bug #3)
+ * ------------------------------------------------------------------------- */
+bool test_page_range_multi_alloc_shrinker()
+{
+	VERBOSE_LOG("test_page_range_multi_alloc_shrinker: start");
+	TestHarness::reset();
+	ASSERT_EQ(minder_core_init(), 0);
+	minder_context_t *ctx = minder_context_create("binder");
+
+	ClientHandle srv, cli;
+	ASSERT_TRUE(srv.open_and_mmap(ctx, 1200, 1000));
+	ASSERT_TRUE(cli.open_and_mmap(ctx, 1201, 1000));
+	ASSERT_EQ(srv.ioctl_tid(1200, MINDER_OP_SET_CONTEXT_MGR,
+				MINDER_LINUX_IOCTL_SET_CONTEXT_MGR, nullptr, 0),
+		  0);
+	ASSERT_EQ(srv.enter_looper(1200), 0);
+
+	/*
+	 * Send 4 small oneway transactions (64 bytes each) that all land on
+	 * page 0 of the server's mmap. Previously, page_range_use() did
+	 * use_count++ 4 times while RangeAllocator::reservation_abort() only
+	 * called stop_using() once when the last buffer on page 0 was freed,
+	 * permanently leaking use_count and preventing shrinker reclaim.
+	 */
+	uint8_t small_pay[64];
+	std::memset(small_pay, 0xAB, sizeof(small_pay));
+	for (uint32_t i = 0; i < 4; ++i) {
+		struct minder_transaction_data tr{};
+		tr.target.handle = 0;
+		tr.code = 10 + i;
+		tr.flags = MINDER_TF_ONE_WAY;
+		tr.data_size = sizeof(small_pay);
+		tr.data.ptr.buffer = reinterpret_cast<minder_uintptr_t>(small_pay);
+
+		CmdBuf cw;
+		cw.push_cmd(MINDER_BC_TRANSACTION, tr);
+		uint8_t cr[256]{};
+		size_t crc = 0;
+		ASSERT_EQ(cli.write_read_tid(1201, cw.data(), cw.size(), cr,
+					     sizeof(cr), nullptr, &crc),
+			  0);
+		ASSERT_EQ(parse_br(cr, crc)[0].code,
+			  static_cast<uint32_t>(MINDER_BR_TRANSACTION_COMPLETE));
+	}
+
+	ASSERT_EQ(TestHarness::total_resident_pages(), 1U);
+	ASSERT_EQ(TestHarness::total_in_use_pages(), 1U);
+
+	/* Receive and free all 4 buffers (oneway FIFO delivers next on free) */
+	for (uint32_t i = 0; i < 4; ++i) {
+		uint8_t sr[4096]{};
+		size_t src = 0;
+		ASSERT_EQ(srv.write_read_tid(1200, nullptr, 0, sr, sizeof(sr),
+					     nullptr, &src),
+			  0);
+		auto sc = parse_br(sr, src);
+		ASSERT_EQ(sc[0].code, static_cast<uint32_t>(MINDER_BR_TRANSACTION));
+		ASSERT_EQ(sc[0].tr.transaction_data.code, 10U + i);
+
+		/* While earlier buffers are freed, remaining buffers keep page 0 in use */
+		CmdBuf wfree;
+		wfree.push_cmd(MINDER_BC_FREE_BUFFER,
+			       static_cast<minder_uintptr_t>(
+				       sc[0].tr.transaction_data.data.ptr.buffer));
+		ASSERT_EQ(srv.write_read_tid(1200, wfree.data(), wfree.size(),
+					     nullptr, 0),
+			  0);
+		if (i < 3) {
+			ASSERT_EQ(TestHarness::simulate_shrinker_reclaim(), 0U);
+			ASSERT_EQ(TestHarness::total_resident_pages(), 1U);
+		}
+	}
+
+	/* All 4 shared-page allocations freed -> shrinker MUST reclaim page 0 */
+	ASSERT_EQ(TestHarness::total_in_use_pages(), 0U);
+	ASSERT_EQ(TestHarness::simulate_shrinker_reclaim(), 1U);
+	ASSERT_EQ(TestHarness::total_resident_pages(), 0U);
+
+	srv.close();
+	cli.close();
+	minder_context_destroy(ctx);
+	minder_core_exit();
+	return true;
+}
+
+/* -------------------------------------------------------------------------
+ * Group 13: User-Namespace UID Mapping Regression (Bug #9)
+ * ------------------------------------------------------------------------- */
+bool test_uid_namespace_mapping()
+{
+	VERBOSE_LOG("test_uid_namespace_mapping: start");
+	TestHarness::reset();
+	/* Simulate an unprivileged container user_ns mapping host 100000 -> container 0 */
+	TestHarness::set_uid_ns_offset(100000U);
+	ASSERT_EQ(minder_core_init(), 0);
+	minder_context_t *ctx = minder_context_create("binder");
+
+	ClientHandle srv, cli;
+	/* Container root is host UID 100000; app is host UID 110123 (container UID 10123) */
+	ASSERT_TRUE(srv.open_and_mmap(ctx, 1300, 100000U));
+	ASSERT_TRUE(cli.open_and_mmap(ctx, 1301, 110123U));
+	ASSERT_EQ(srv.ioctl_tid(1300, MINDER_OP_SET_CONTEXT_MGR,
+				MINDER_LINUX_IOCTL_SET_CONTEXT_MGR, nullptr, 0),
+		  0);
+	ASSERT_EQ(srv.enter_looper(1300), 0);
+
+	uint32_t payload = 0x12345678U;
+	struct minder_transaction_data tr{};
+	tr.target.handle = 0;
+	tr.code = 1;
+	tr.flags = MINDER_TF_ONE_WAY;
+	tr.data_size = sizeof(payload);
+	tr.data.ptr.buffer = reinterpret_cast<minder_uintptr_t>(&payload);
+
+	CmdBuf cw;
+	cw.push_cmd(MINDER_BC_TRANSACTION, tr);
+	uint8_t cr[256]{};
+	ASSERT_EQ(cli.write_read_tid(1301, cw.data(), cw.size(), cr, sizeof(cr)), 0);
+
+	uint8_t sr[4096]{};
+	size_t src = 0;
+	ASSERT_EQ(srv.write_read_tid(1300, nullptr, 0, sr, sizeof(sr), nullptr,
+				     &src),
+		  0);
+	auto sc = parse_br(sr, src);
+	ASSERT_EQ(sc[0].code, static_cast<uint32_t>(MINDER_BR_TRANSACTION));
+	/* Single translation: host 110123 -> container 10123 (NOT overflowuid 65534) */
+	ASSERT_EQ(sc[0].tr.transaction_data.sender_euid, 10123U);
+
+	srv.close();
+	cli.close();
+	minder_context_destroy(ctx);
+	minder_core_exit();
+	return true;
+}
+
+/* -------------------------------------------------------------------------
+ * Group 14: Core Atomic Exchange Regressions (Bug #11)
+ * ------------------------------------------------------------------------- */
+bool test_atomic_outstanding_and_thread_error()
+{
+	VERBOSE_LOG("test_atomic_outstanding_and_thread_error: start");
+	TestHarness::reset();
+	ASSERT_EQ(minder_core_init(), 0);
+	minder_context_t *ctx = minder_context_create("binder");
+
+	ClientHandle h;
+	ASSERT_TRUE(h.open_and_mmap(ctx, 1400, 1000));
+	RefPtr<Process> proc =
+		RefPtr<Process>::retain(reinterpret_cast<Process *>(h.proc));
+	RefPtr<Thread> thr = Thread::create(1400, proc);
+	ASSERT_TRUE(static_cast<bool>(thr));
+
+	/* ThreadError::do_work must atomically exchange error_code_ with BR_OK */
+	RefPtr<ThreadError> te = ThreadError::create(1400);
+	ASSERT_TRUE(static_cast<bool>(te));
+	ASSERT_TRUE(te->is_unused());
+	te->set_error_code(MINDER_BR_DEAD_REPLY);
+	ASSERT_TRUE(!te->is_unused());
+
+	/* Concurrent readers exercising exchange() under ASan/UBSan */
+	std::atomic<bool> start{false};
+	std::atomic<int> dead_seen{0};
+	uint32_t out_buf1[4]{};
+	uint32_t out_buf2[4]{};
+
+	auto worker_read = [&](uint32_t *buf) {
+		while (!start.load(std::memory_order_acquire)) {
+		}
+		UserSliceWriter uw(reinterpret_cast<uint64_t>(buf), sizeof(uint32_t) * 4);
+		BinderReturnWriter writer(uw, thr.get());
+		bool cont = false;
+		int rc = te->do_work(*thr, writer, &cont);
+		if (rc == 0 && buf[0] == MINDER_BR_DEAD_REPLY)
+			dead_seen.fetch_add(1, std::memory_order_relaxed);
+	};
+
+	std::thread t1(worker_read, out_buf1);
+	std::thread t2(worker_read, out_buf2);
+	start.store(true, std::memory_order_release);
+	t1.join();
+	t2.join();
+
+	/* Exactly one thread must have observed BR_DEAD_REPLY; the other BR_OK */
+	ASSERT_EQ(dead_seen.load(), 1);
+	ASSERT_TRUE(te->is_unused());
+
+	te.reset();
+	thr.reset();
+	proc.reset();
+	h.close();
+	minder_context_destroy(ctx);
+	minder_core_exit();
+	return true;
+}
+
+/* -------------------------------------------------------------------------
+ * Group 15: Android 10-17 AIDL Protocol & End-to-End Service Test
+ * ------------------------------------------------------------------------- */
+bool test_aidl_protocol_and_service()
+{
+	using namespace minder::aidl;
+
+	TestHarness::reset();
+	ASSERT_EQ(minder_core_init(), 0);
+	minder_context_t *ctx = minder_context_create("binder");
+
+	ClientHandle srv, cli;
+	ASSERT_TRUE(srv.open_and_mmap(ctx, 1500, 1000, "u:r:calc_service:s0"));
+	ASSERT_TRUE(cli.open_and_mmap(ctx, 1501, 10050, "u:r:calc_client:s0"));
+
+	/* Register AIDL service as context manager with Android 10+ flags */
+	struct minder_flat_binder_object mgr_obj{};
+	mgr_obj.flags = MINDER_FLAT_BINDER_FLAG_ACCEPTS_FDS |
+			MINDER_FLAT_BINDER_FLAG_INHERIT_RT |
+			MINDER_FLAT_BINDER_FLAG_TXN_SECURITY_CTX;
+	mgr_obj.binder = 0xC0DE0001ULL;
+	mgr_obj.cookie = 0xC00C0001ULL;
+	ASSERT_EQ(srv.ioctl_tid(1500, MINDER_OP_SET_CONTEXT_MGR_EXT,
+				MINDER_LINUX_IOCTL_SET_CONTEXT_MGR_EXT,
+				&mgr_obj, sizeof(mgr_obj)),
+		  0);
+	ASSERT_EQ(srv.enter_looper(1500), 0);
+	ASSERT_EQ(cli.enter_looper(1501), 0);
+
+	CalculatorStubState stub;
+	bool cb_acquired = false;
+	std::atomic<bool> stop_server{false};
+	std::atomic<bool> srv_ok{true};
+	std::atomic<uint64_t> last_clear_buf_addr{0};
+	std::atomic<size_t> last_clear_buf_size{0};
+
+	/* Helper to run a synchronous AIDL RPC from client -> server */
+	auto run_sync_rpc = [&](uint32_t code, const AidlParcel &req,
+				uint32_t flags, AidlParcel &rep_out) -> bool {
+		struct minder_transaction_data tr{};
+		req.fill_transaction(tr, 0, code, flags);
+
+		/* Launch server single-transaction handler on background thread */
+		std::thread srv_thr([&]() {
+			VERBOSE_LOG("server: waiting for transaction code=0x%x", code);
+			for (int attempt = 0; attempt < 8; ++attempt) {
+				uint8_t srb[4096]{};
+				size_t src = 0;
+				if (srv.write_read_tid(1500, nullptr, 0, srb,
+						       sizeof(srb), nullptr,
+						       &src) != 0) {
+					srv_ok.store(false);
+					return;
+				}
+				auto scmds = parse_br(srb, src);
+				for (const auto &c : scmds) {
+					if (c.code != MINDER_BR_TRANSACTION &&
+					    c.code != MINDER_BR_TRANSACTION_SEC_CTX)
+						continue;
+					const auto &td = c.tr.transaction_data;
+					VERBOSE_LOG("server: got txn code=0x%x size=%zu",
+						    (unsigned)td.code,
+						    (size_t)td.data_size);
+					if ((td.flags & MINDER_TF_CLEAR_BUF) != 0) {
+						last_clear_buf_addr.store(td.data.ptr.buffer);
+						last_clear_buf_size.store(td.data_size);
+					}
+					AidlParcel in_p = AidlParcel::from_transaction(td);
+					AidlParcel out_p;
+					stub.on_transact(td.code, in_p, out_p);
+
+					struct minder_transaction_data rtr{};
+					out_p.fill_transaction(rtr, 0, 0, 0);
+					CmdBuf sw;
+					/* libbinder semantics: take a strong ref on a received handle
+					 * before freeing the buffer that carried it. */
+					if (stub.has_callback && !cb_acquired) {
+						cb_acquired = true;
+						sw.push_cmd(MINDER_BC_ACQUIRE,
+							    static_cast<uint32_t>(
+								    stub.callback_handle));
+					}
+					sw.push_cmd(MINDER_BC_REPLY, rtr);
+					sw.push_cmd(MINDER_BC_FREE_BUFFER,
+						    static_cast<minder_uintptr_t>(
+							    td.data.ptr.buffer));
+					/* No read buffer: a read buffer would block waiting for more work. */
+					if (srv.write_read_tid(1500, sw.data(), sw.size(),
+							       nullptr, 0) != 0)
+						srv_ok.store(false);
+					VERBOSE_LOG("server: replied");
+					return;
+				}
+			}
+			srv_ok.store(false);
+		});
+
+		CmdBuf cw;
+		cw.push_cmd(MINDER_BC_TRANSACTION, tr);
+		uint8_t crb[4096]{};
+		size_t crc = 0;
+		bool got_reply = false;
+		for (int spin = 0; !got_reply && spin < 16; ++spin) {
+			crc = 0;
+			VERBOSE_LOG("client: write_read (spin %d)", spin);
+			if (cli.write_read_tid(1501,
+					       cw.size() ? cw.data() : nullptr,
+					       cw.size(), crb, sizeof(crb),
+					       nullptr, &crc) != 0) {
+				srv_thr.join();
+				return false;
+			}
+			cw = CmdBuf{};
+			auto ccmds = parse_br(crb, crc);
+			for (const auto &c : ccmds) {
+				if (c.code == MINDER_BR_REPLY) {
+					rep_out = AidlParcel::from_transaction(
+						c.tr.transaction_data);
+					CmdBuf wf;
+					wf.push_cmd(MINDER_BC_FREE_BUFFER,
+						    static_cast<minder_uintptr_t>(
+							    c.tr.transaction_data.data.ptr.buffer));
+					(void)cli.write_read_tid(1501, wf.data(),
+								 wf.size(), nullptr, 0);
+					got_reply = true;
+					break;
+				}
+			}
+		}
+		srv_thr.join();
+		return got_reply && srv_ok.load();
+	};
+	(void)stop_server;
+
+	/* 1. INTERFACE_TRANSACTION & PING_TRANSACTION */
+	VERBOSE_LOG("AIDL sub-step 1: INTERFACE/PING");
+	{
+		AidlParcel req, rep;
+		ASSERT_TRUE(run_sync_rpc(MINDER_INTERFACE_TRANSACTION, req, 0, rep));
+		std::string iface;
+		ASSERT_TRUE(rep.read_string16(&iface));
+		ASSERT_STREQ(iface, kCalcDescriptor);
+
+		AidlParcel ping_req, ping_rep;
+		ASSERT_TRUE(run_sync_rpc(MINDER_PING_TRANSACTION, ping_req, 0, ping_rep));
+		ASSERT_EQ(ping_rep.data_size(), 0U);
+	}
+
+	/* 2. Sync AIDL add(19, 23) -> 42 */
+	VERBOSE_LOG("AIDL sub-step 2: add");
+	{
+		AidlParcel req, rep;
+		req.write_interface_token(kCalcDescriptor);
+		req.write_int32(19);
+		req.write_int32(23);
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_ADD, req, 0, rep));
+
+		AidlStatus st;
+		int32_t sum = 0;
+		ASSERT_TRUE(rep.read_status(&st) && st.is_ok());
+		ASSERT_TRUE(rep.read_int32(&sum));
+		ASSERT_EQ(sum, 42);
+	}
+
+	/* 3. Sync AIDL echoString("minder-aidl-17") -> "echo:minder-aidl-17" */
+	VERBOSE_LOG("AIDL sub-step 3: echoString");
+	{
+		AidlParcel req, rep;
+		req.write_interface_token(kCalcDescriptor);
+		req.write_string16("minder-aidl-17");
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_ECHO_STRING, req, 0, rep));
+
+		AidlStatus st;
+		std::string echoed;
+		ASSERT_TRUE(rep.read_status(&st) && st.is_ok());
+		ASSERT_TRUE(rep.read_string16(&echoed));
+		ASSERT_STREQ(echoed, "echo:minder-aidl-17");
+	}
+
+	/* 4. Bad interface token returns EX_ILLEGAL_ARGUMENT */
+	VERBOSE_LOG("AIDL sub-step 4: bad interface token");
+	{
+		AidlParcel req, rep;
+		req.write_interface_token("android.wrong.Interface");
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_ADD, req, 0, rep));
+
+		AidlStatus st;
+		ASSERT_TRUE(rep.read_status(&st));
+		ASSERT_EQ(st.code, static_cast<int32_t>(EX_ILLEGAL_ARGUMENT));
+	}
+
+	/* 5. Register AIDL callback IBinder & invoke oneway onResult(777) */
+	VERBOSE_LOG("AIDL sub-step 5: callback binder + oneway onResult");
+	{
+		AidlParcel req, rep;
+		req.write_interface_token(kCalcDescriptor);
+		req.write_strong_binder(0xCB000001ULL, 0xCB000002ULL);
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_REGISTER_CALLBACK, req, 0, rep));
+
+		AidlStatus st;
+		ASSERT_TRUE(rep.read_status(&st) && st.is_ok());
+		ASSERT_TRUE(stub.has_callback);
+
+		/* Server sends oneway callback onResult(777) to client's callback handle */
+		AidlParcel cb_req;
+		cb_req.write_interface_token(kCalcCallbackDescriptor);
+		cb_req.write_int32(777);
+		struct minder_transaction_data cb_tr{};
+		cb_req.fill_transaction(cb_tr, stub.callback_handle,
+					CALC_CB_TXN_ON_RESULT, MINDER_TF_ONE_WAY);
+
+		CmdBuf sw;
+		sw.push_cmd(MINDER_BC_TRANSACTION, cb_tr);
+		ASSERT_EQ(srv.write_read_tid(1500, sw.data(), sw.size(),
+					     nullptr, 0),
+			  0);
+
+		/* Drain server's pending BR_TRANSACTION_COMPLETE (non-blocking) */
+		srv.fh.nonblock = true;
+		{
+			uint8_t sdr[1024]{};
+			size_t sdc = 0;
+			(void)srv.write_read_tid(1500, nullptr, 0, sdr,
+						 sizeof(sdr), nullptr, &sdc);
+		}
+		srv.fh.nonblock = false;
+
+		uint8_t crb[4096]{};
+		size_t crc = 0;
+		bool saw_cb = false;
+		cli.fh.nonblock = true;
+		for (int spin = 0; spin < 8 && !saw_cb; ++spin) {
+			crc = 0;
+			int rrc = cli.write_read_tid(1501, nullptr, 0, crb,
+						     sizeof(crb), nullptr, &crc);
+			if (rrc != 0)
+				break;
+			auto ccmds = parse_br(crb, crc);
+			for (const auto &c : ccmds) {
+				if (c.code == MINDER_BR_TRANSACTION) {
+					AidlParcel cb_in = AidlParcel::from_transaction(
+						c.tr.transaction_data);
+					ASSERT_TRUE(cb_in.check_interface_token(
+						kCalcCallbackDescriptor));
+					int32_t val = 0;
+					ASSERT_TRUE(cb_in.read_int32(&val));
+					ASSERT_EQ(val, 777);
+					saw_cb = true;
+					CmdBuf wf;
+					wf.push_cmd(MINDER_BC_FREE_BUFFER,
+						    static_cast<minder_uintptr_t>(
+							    c.tr.transaction_data.data.ptr.buffer));
+					ASSERT_EQ(cli.write_read_tid(1501, wf.data(),
+								     wf.size(), nullptr, 0),
+						  0);
+				}
+			}
+		}
+		cli.fh.nonblock = false;
+		ASSERT_TRUE(saw_cb);
+	}
+
+	/* 6. ParcelFileDescriptor (BINDER_TYPE_FD) passing */
+	VERBOSE_LOG("AIDL sub-step 6: ParcelFileDescriptor");
+	{
+		uint32_t cli_fd = TestHarness::create_test_fd(1501, "aidl_ashmem");
+		AidlParcel req, rep;
+		req.write_interface_token(kCalcDescriptor);
+		req.write_file_descriptor(cli_fd);
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_DUP_FD_CHECK, req,
+					 MINDER_TF_ACCEPT_FDS, rep));
+
+		AidlStatus st;
+		int32_t srv_fd = -1;
+		ASSERT_TRUE(rep.read_status(&st) && st.is_ok());
+		ASSERT_TRUE(rep.read_int32(&srv_fd));
+		ASSERT_TRUE(TestHarness::has_fd(1500, static_cast<uint32_t>(srv_fd)));
+		ASSERT_STREQ(TestHarness::fd_tag(1500, static_cast<uint32_t>(srv_fd)),
+			     "aidl_ashmem");
+		TestHarness::close_fd(1501, cli_fd);
+		TestHarness::close_fd(1500, static_cast<uint32_t>(srv_fd));
+	}
+
+	/* 7. Android 11+ TF_CLEAR_BUF zeroes sensitive parcel memory on BC_FREE_BUFFER */
+	VERBOSE_LOG("AIDL sub-step 7: TF_CLEAR_BUF");
+	{
+		AidlParcel req, rep;
+		req.write_interface_token(kCalcDescriptor);
+		req.write_string16("TOP_SECRET_TOKEN");
+		ASSERT_TRUE(run_sync_rpc(CALC_TXN_CLEAR_BUF_SECRET, req,
+					 MINDER_TF_CLEAR_BUF, rep));
+
+		AidlStatus st;
+		int32_t secret_len = 0;
+		ASSERT_TRUE(rep.read_status(&st) && st.is_ok());
+		ASSERT_EQ(secret_len, 0); /* read below */
+		ASSERT_TRUE(rep.read_int32(&secret_len));
+		ASSERT_EQ(secret_len, 16);
+
+		/* Verify buffer memory was cleared to zero when freed by server */
+		uint64_t cleared_addr = last_clear_buf_addr.load();
+		size_t cleared_sz = last_clear_buf_size.load();
+		ASSERT_TRUE(cleared_addr != 0 && cleared_sz > 0);
+		const auto *bytes = reinterpret_cast<const uint8_t *>(
+			static_cast<uintptr_t>(cleared_addr));
+		for (size_t i = 0; i < cleared_sz; ++i)
+			ASSERT_EQ(bytes[i], 0U);
+	}
+
+	/* 8. Android 16+ TF_ONE_WAY | TF_UPDATE_TXN coalescing on frozen service */
+	VERBOSE_LOG("AIDL sub-step 8: ONE_WAY|UPDATE_TXN on frozen service");
+	{
+		struct minder_freeze_info fi{};
+		fi.pid = 1500;
+		fi.enable = 1;
+		fi.timeout_ms = 50;
+		ASSERT_EQ(cli.ioctl_tid(1501, MINDER_OP_FREEZE,
+					MINDER_LINUX_IOCTL_FREEZE, &fi, sizeof(fi)),
+			  0);
+
+		for (int32_t seq : {100, 200, 300}) {
+			AidlParcel req;
+			req.write_interface_token(kCalcDescriptor);
+			req.write_int32(seq);
+			struct minder_transaction_data tr{};
+			req.fill_transaction(tr, 0, CALC_TXN_UPDATE_STATE,
+					     MINDER_TF_ONE_WAY | MINDER_TF_UPDATE_TXN);
+			CmdBuf cw;
+			cw.push_cmd(MINDER_BC_TRANSACTION, tr);
+			uint8_t crb[256]{};
+			size_t crc = 0;
+			ASSERT_EQ(cli.write_read_tid(1501, cw.data(), cw.size(),
+						     crb, sizeof(crb), nullptr, &crc),
+				  0);
+			ASSERT_EQ(parse_br(crb, crc)[0].code,
+				  static_cast<uint32_t>(MINDER_BR_TRANSACTION_PENDING_FROZEN));
+		}
+
+		/* Unfreeze and verify only the latest coalesced state (300) is delivered */
+		fi.enable = 0;
+		ASSERT_EQ(cli.ioctl_tid(1501, MINDER_OP_FREEZE,
+					MINDER_LINUX_IOCTL_FREEZE, &fi, sizeof(fi)),
+			  0);
+
+		/*
+		 * Oneway semantics: the first UPDATE_TXN (seq 100) is head-of-line and
+		 * is always delivered; seq 200 is queued behind it and superseded by
+		 * seq 300. Expect exactly {100, 300} delivered in FIFO order.
+		 */
+		for (int round = 0; round < 2; ++round) {
+			bool got = false;
+			/* Skip leftover BR_TRANSACTION_COMPLETE / NOOP until a txn shows up. */
+			for (int attempt = 0; attempt < 4 && !got; ++attempt) {
+				uint8_t srb[4096]{};
+				size_t src = 0;
+				ASSERT_EQ(srv.write_read_tid(1500, nullptr, 0, srb,
+							     sizeof(srb), nullptr, &src),
+					  0);
+				for (const auto &c : parse_br(srb, src)) {
+					if (c.code != MINDER_BR_TRANSACTION &&
+					    c.code != MINDER_BR_TRANSACTION_SEC_CTX)
+						continue;
+					AidlParcel in_p = AidlParcel::from_transaction(
+						c.tr.transaction_data);
+					AidlParcel dummy_rep;
+					stub.on_transact(c.tr.transaction_data.code,
+							 in_p, dummy_rep);
+					VERBOSE_LOG("coalesce round %d delivered seq=%d",
+						    round, stub.last_state_seq);
+					CmdBuf wf;
+					wf.push_cmd(MINDER_BC_FREE_BUFFER,
+						    static_cast<minder_uintptr_t>(
+							    c.tr.transaction_data.data.ptr.buffer));
+					ASSERT_EQ(srv.write_read_tid(1500, wf.data(),
+								     wf.size(), nullptr, 0),
+						  0);
+					got = true;
+				}
+			}
+			ASSERT_TRUE(got);
+		}
+		ASSERT_EQ(stub.state_update_count, 2);
+		ASSERT_EQ(stub.last_state_seq, 300);
+	}
+
+	srv.close();
+	cli.close();
+	minder_context_destroy(ctx);
+	minder_core_exit();
+	return true;
+}
+
 } /* namespace */
 
-int main()
+int main(int argc, char **argv)
 {
-	std::printf("Running Minder Binder IPC C++17 Test Suite...\n");
+	if (const char *ev = std::getenv("MINDER_TEST_VERBOSE"))
+		g_verbose = std::strcmp(ev, "0") != 0;
+	for (int i = 1; i < argc; ++i) {
+		if (!std::strcmp(argv[i], "-v") || !std::strcmp(argv[i], "--verbose"))
+			g_verbose = true;
+		else if (!std::strcmp(argv[i], "-q") || !std::strcmp(argv[i], "--quiet"))
+			g_verbose = false;
+	}
+	std::thread wd(watchdog_loop);
+	std::printf("Running Minder Binder IPC C++17 Test Suite (verbose=%d, watchdog=%ds)...\n",
+		    g_verbose ? 1 : 0, kWatchdogSeconds);
 	RUN_TEST(test_uapi_abi);
 	RUN_TEST(test_range_allocator);
 	RUN_TEST(test_context_manager_and_basic_ioctls);
@@ -1646,7 +2299,13 @@ int main()
 	RUN_TEST(test_freezing_update_txn_and_freeze_notifications);
 	RUN_TEST(test_death_notifications_and_thread_unwind);
 	RUN_TEST(test_extended_error_shrinker_and_debug);
+	RUN_TEST(test_page_range_multi_alloc_shrinker);
+	RUN_TEST(test_uid_namespace_mapping);
+	RUN_TEST(test_atomic_outstanding_and_thread_error);
+	RUN_TEST(test_aidl_protocol_and_service);
 
+	g_watchdog_stop.store(true);
+	wd.join();
 	std::printf("\nSummary: %d/%d tests passed.\n",
 		    g_tests_run - g_tests_failed, g_tests_run);
 	return g_tests_failed == 0 ? 0 : 1;

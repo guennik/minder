@@ -28,7 +28,10 @@ TEST_SRCS := \
 	pal/userspace/pal_userspace.cpp \
 	tests/test_minder.cpp
 
-TEST_CPPFLAGS := -Iinclude -Icore -Ipal/userspace
+TEST_CPPFLAGS := -Iinclude -Icore -Ipal/userspace -Itests
+
+# Developer verbosity is mandatory by default (set TEST_VERBOSE=0 only for scripted quiet runs).
+TEST_VERBOSE ?= 1
 
 .PHONY: all modules modules_install install install-config uninstall \
 	test test-asan test-clang tarball kmod-tarball clean help
@@ -77,7 +80,7 @@ uninstall:
 test:
 	$(HOST_CXX) -std=gnu++17 -O2 -Wall -Wextra -Werror -Wno-maybe-uninitialized -pthread \
 		$(TEST_CPPFLAGS) $(TEST_SRCS) -o tests/test_minder
-	./tests/test_minder
+	MINDER_TEST_VERBOSE=$(TEST_VERBOSE) ./tests/test_minder
 
 test-asan:
 	$(HOST_CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -Wno-maybe-uninitialized -pthread \
@@ -85,12 +88,12 @@ test-asan:
 		$(TEST_CPPFLAGS) $(TEST_SRCS) -o tests/test_minder_asan
 	ASAN_OPTIONS=detect_leaks=1 \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
-	./tests/test_minder_asan
+	MINDER_TEST_VERBOSE=$(TEST_VERBOSE) ./tests/test_minder_asan
 
 test-clang:
 	$(HOST_CLANGXX) -std=gnu++17 -O2 -Wall -Wextra -Werror -pthread \
 		$(TEST_CPPFLAGS) $(TEST_SRCS) -o tests/test_minder_clang
-	./tests/test_minder_clang
+	MINDER_TEST_VERBOSE=$(TEST_VERBOSE) ./tests/test_minder_clang
 
 tarball:
 	./scripts/make-source-tarball.sh "$(VERSION)"
