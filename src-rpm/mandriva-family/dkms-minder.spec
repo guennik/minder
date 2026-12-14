@@ -7,7 +7,7 @@
 Name:           dkms-minder
 Version:        %{minder_version}
 Release:        %{?mkrel:%mkrel 1}%{!?mkrel:1}
-Summary:        Portable Android Binder IPC kernel module for Mageia / OpenMandriva / ROSA (DKMS)
+Summary:        Minder portable C++17 IPC kernel module for Mageia / OpenMandriva / ROSA (DKMS)
 License:        GPL-2.0-only
 Group:          System/Kernel and hardware
 URL:            https://github.com/jimedranddotorg/minder
@@ -24,11 +24,10 @@ Conflicts:      anbox-modules-dkms
 Conflicts:      binder-dkms
 
 %description
-Mandriva-family (Mageia, OpenMandriva Lx, ROSA Linux) DKMS source package for
-Minder, a portable out-of-tree Android Binder IPC kernel driver with a
-freestanding C++17 core and a C11 Linux Kernel PAL (builds minder.ko with alias
-binder_linux). Kbuild automatically selects clang++ when targeting Clang-built
-kernels or g++ for GCC-built kernels.
+DKMS package for Minder on Mageia, OpenMandriva Lx, and ROSA Linux. Minder is
+an independent C++17 IPC kernel driver that creates /dev/minder* devices and
+compatibility symlinks (/dev/binder*, binder filesystem alias, and binder_linux
+module alias), automatically matching GCC or Clang kernels.
 
 %prep
 %setup -q -n minder-%{version}

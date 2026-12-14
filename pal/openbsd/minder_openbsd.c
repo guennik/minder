@@ -159,7 +159,7 @@ static struct minder_ob_file_priv *find_priv_locked(unsigned int unit, pid_t pid
 void minderattach(int num)
 {
 	static const char * const dev_names[MINDER_OB_NUM_DEVS] = {
-		"binder", "hwbinder", "vndbinder"
+		"minder", "hwminder", "vndminder"
 	};
 	size_t i;
 
@@ -174,7 +174,7 @@ void minderattach(int num)
 		g_devs[i].name = dev_names[i];
 		g_devs[i].ctx = minder_context_create(dev_names[i]);
 	}
-	printf("minder: C++17 Binder IPC pseudo-device attached\n");
+	printf("minder: C++17 IPC pseudo-device attached\n");
 }
 
 int minderopen(dev_t dev, int flag, int mode, struct proc *p)

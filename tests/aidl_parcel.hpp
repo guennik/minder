@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: (GPL-2.0-only OR BSD-3-Clause) */
 /*
- * Minder Binder IPC - Android 10-17 AIDL Wire-Format Parcel, Stub & Proxy
+ * Minder IPC - Android 10-17 AIDL Wire-Format Parcel, Stub & Proxy
  *
  * Implements standard libbinder / libbinder_ndk AIDL Parcel encoding:
  *   - 4-byte aligned scalar serialization (int32, int64, bool)
@@ -9,8 +9,8 @@
  *   - AIDL Status header (EX_NONE, EX_ILLEGAL_ARGUMENT, EX_SERVICE_SPECIFIC, etc.)
  *   - Embedded binder & FD objects (BINDER_TYPE_BINDER, BINDER_TYPE_HANDLE, BINDER_TYPE_FD)
  *     with accompanying binder_size_t offset table
- *   - Reference AIDL service (android.minder.IMinderCalculator) & callback
- *     (android.minder.IMinderCalcCallback)
+ *   - Reference AIDL service (org.minder.IMinderCalculator) & callback
+ *     (org.minder.IMinderCalcCallback)
  */
 
 #ifndef _MINDER_TESTS_AIDL_PARCEL_HPP_
@@ -353,11 +353,11 @@ private:
 };
 
 /* -------------------------------------------------------------------------
- * Example AIDL Service: android.minder.IMinderCalculator
- * Example AIDL Callback: android.minder.IMinderCalcCallback
+ * Example AIDL Service: org.minder.IMinderCalculator
+ * Example AIDL Callback: org.minder.IMinderCalcCallback
  * ------------------------------------------------------------------------- */
-constexpr const char *kCalcDescriptor = "android.minder.IMinderCalculator";
-constexpr const char *kCalcCallbackDescriptor = "android.minder.IMinderCalcCallback";
+constexpr const char *kCalcDescriptor = "org.minder.IMinderCalculator";
+constexpr const char *kCalcCallbackDescriptor = "org.minder.IMinderCalcCallback";
 
 enum CalcTransaction : uint32_t {
 	CALC_TXN_ADD = MINDER_FIRST_CALL_TRANSACTION + 0,

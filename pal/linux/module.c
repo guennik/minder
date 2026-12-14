@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Minder Binder IPC - Linux Kernel Module Entrypoint & Char Device Operations
+ * Minder IPC - Linux Kernel Module Entrypoint & Char Device Operations
  */
 
 #define pr_fmt(fmt) "minder: " fmt
@@ -24,17 +24,17 @@
 
 #define MINDER_MAX_STATIC_DEVICES 8
 
-static char *devices_param = "binder,hwbinder,vndbinder";
+static char *devices_param = "minder,hwminder,vndminder";
 module_param_named(devices, devices_param, charp, 0444);
-MODULE_PARM_DESC(devices, "Comma-separated list of static binder devices");
+MODULE_PARM_DESC(devices, "Comma-separated list of static Minder IPC devices");
 
 static bool static_devices = true;
 module_param(static_devices, bool, 0444);
 MODULE_PARM_DESC(static_devices, "Register static misc devices in /dev");
 
-static char *fs_name_param = "binder";
+static char *fs_name_param = "minder";
 module_param_named(fs_name, fs_name_param, charp, 0444);
-MODULE_PARM_DESC(fs_name, "Filesystem name for binderfs (default: binder)");
+MODULE_PARM_DESC(fs_name, "Primary filesystem name for minderfs (default: minder; 'binder' alias also registered)");
 
 static uint32_t debug_mask_param;
 static int minder_debug_mask_set(const char *val, const struct kernel_param *kp)
@@ -56,7 +56,7 @@ static const struct kernel_param_ops minder_debug_mask_ops = {
 	.get = minder_debug_mask_get,
 };
 module_param_cb(debug_mask, &minder_debug_mask_ops, &debug_mask_param, 0644);
-MODULE_PARM_DESC(debug_mask, "Minder binder debug logging bitmask");
+MODULE_PARM_DESC(debug_mask, "Minder IPC debug logging bitmask");
 
 static struct minder_dev_entry g_static_devs[MINDER_MAX_STATIC_DEVICES];
 static size_t g_num_static_devs;
@@ -373,7 +373,7 @@ static int __init minder_init(void)
 	if (rc != 0)
 		return rc;
 
-	g_minder_wq = alloc_workqueue("minder-binder", WQ_UNBOUND, 0);
+	g_minder_wq = alloc_workqueue("minder-ipc", WQ_UNBOUND, 0);
 	if (!g_minder_wq)
 		return -ENOMEM;
 
@@ -397,7 +397,7 @@ static int __init minder_init(void)
 	if (rc != 0)
 		goto err_devs;
 
-	pr_info("Minder C++17 Binder IPC driver loaded\n");
+	pr_info("Minder C++17 IPC driver loaded\n");
 	return 0;
 
 err_devs:
@@ -426,7 +426,7 @@ static void __exit minder_exit(void)
 		destroy_workqueue(g_minder_wq);
 		g_minder_wq = NULL;
 	}
-	pr_info("Minder C++17 Binder IPC driver unloaded\n");
+	pr_info("Minder C++17 IPC driver unloaded\n");
 }
 
 module_init(minder_init);
@@ -434,6 +434,8 @@ module_exit(minder_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("James \"Jim\" Ed Randson <jimedrand@disroot.org>");
-MODULE_DESCRIPTION("Minder C++17 Binder IPC Driver (Linux & BSD Portable Core)");
+MODULE_DESCRIPTION("Minder C++17 IPC Driver (Linux & BSD Portable Core)");
 MODULE_VERSION("2.0.0");
 MODULE_ALIAS("binder_linux");
+MODULE_ALIAS_FS("minder");
+MODULE_ALIAS_FS("binder");

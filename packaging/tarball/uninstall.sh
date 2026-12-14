@@ -80,9 +80,14 @@ run_priv() {
 }
 
 if [ -z "${DESTDIR}" ] && command -v lsmod >/dev/null 2>&1; then
-	if lsmod | grep -qE '^minder\b'; then
+	if grep -qE '^minder\b' < <(lsmod 2>/dev/null || true); then
 		run_priv modprobe -r minder || true
 	fi
+	for compat_link in /dev/binder /dev/hwbinder /dev/vndbinder; do
+		if [ -L "${compat_link}" ] && [ ! -e "${compat_link}" ]; then
+			run_priv rm -f "${compat_link}" || true
+		fi
+	done
 fi
 
 SUBDIRS=(extra updates updates/dkms)

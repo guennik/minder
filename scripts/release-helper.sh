@@ -132,13 +132,13 @@ check_ko_cleanliness() {
 		readelf_bin="llvm-readelf"
 	fi
 
-	if "${nm_bin}" -u "${ko_path}" 2>/dev/null | grep -qE '__cxa_|_Zn|_Zd|_ZTV|_Unwind_|__gxx_'; then
+	if grep -qE '__cxa_|_Zn|_Zd|_ZTV|_Unwind_|__gxx_' < <("${nm_bin}" -u "${ko_path}" 2>/dev/null || true); then
 		echo "error: ${ko_path} contains forbidden C++ runtime symbol references:" >&2
 		"${nm_bin}" -u "${ko_path}" | grep -E '__cxa_|_Zn|_Zd|_ZTV|_Unwind_|__gxx_' >&2
 		return 1
 	fi
 
-	if "${readelf_bin}" -S "${ko_path}" 2>/dev/null | grep -qE '\.init_array|\.ctors|\.eh_frame'; then
+	if grep -qE '\.init_array|\.ctors|\.eh_frame' < <("${readelf_bin}" -S "${ko_path}" 2>/dev/null || true); then
 		echo "error: ${ko_path} contains forbidden C++ runtime ELF sections:" >&2
 		"${readelf_bin}" -S "${ko_path}" | grep -E '\.init_array|\.ctors|\.eh_frame' >&2
 		return 1
@@ -383,14 +383,15 @@ cmd_rpm() {
 	[ -z "${distro_tag}" ] && distro_tag="${tag_default}"
 
 	for sp in "${specs[@]}"; do
-		local staged_spec="${tmp_rpm}/SPECS/$(basename "${sp}")"
+		local staged_spec
+		staged_spec="${tmp_rpm}/SPECS/$(basename "${sp}")"
 		sed -E "s/^(Version:[[:space:]]+)0$/\\1${pkg_ver}/" "${sp}" > "${staged_spec}"
 		rpmbuild --define "_topdir ${tmp_rpm}" --define "minder_version ${pkg_ver}" "${build_flag}" "${staged_spec}"
 	done
 
 	while IFS= read -r -d '' rpmf; do
 		if [ "${flavor}" = "pclinuxos" ] && [[ "${rpmf}" != *.src.rpm ]]; then
-			if rpm -qpR "${rpmf}" 2>/dev/null | grep -qi 'systemd'; then
+			if grep -qi 'systemd' < <(rpm -qpR "${rpmf}" 2>/dev/null || true); then
 				echo "error: PCLinuxOS RPM unexpectedly requires systemd: ${rpmf}" >&2
 				exit 1
 			fi

@@ -174,7 +174,7 @@ int minder_page_range_subsystem_init(void)
 	g_lru_inited = true;
 
 #if MINDER_HAS_SHRINKER_ALLOC
-	g_minder_shrinker = shrinker_alloc(0, "minder-binder");
+	g_minder_shrinker = shrinker_alloc(0, "minder-ipc");
 	if (!g_minder_shrinker) {
 		list_lru_destroy(&g_minder_lru);
 		g_lru_inited = false;
@@ -188,7 +188,7 @@ int minder_page_range_subsystem_init(void)
 	g_minder_shrinker.count_objects = minder_shrink_count;
 	g_minder_shrinker.scan_objects = minder_shrink_scan;
 	g_minder_shrinker.seeks = DEFAULT_SEEKS;
-	rc = register_shrinker(&g_minder_shrinker, "minder-binder");
+	rc = register_shrinker(&g_minder_shrinker, "minder-ipc");
 	if (rc != 0) {
 		list_lru_destroy(&g_minder_lru);
 		g_lru_inited = false;

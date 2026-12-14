@@ -15,7 +15,7 @@
 Name:           minder-kmp
 Version:        0
 Release:        0
-Summary:        Portable Android Binder IPC kernel module (openSUSE KMP)
+Summary:        Minder portable C++17 IPC kernel module (openSUSE KMP)
 License:        GPL-2.0-only
 Group:          System/Kernel
 URL:            https://github.com/jimedranddotorg/minder
@@ -35,13 +35,14 @@ BuildRequires:  kernel-syms-longterm
 %kernel_module_package -n minder -p %{SOURCE1} -x debug -x trace %{_kmp_cert}
 
 %description
-Minder is a portable, out-of-tree Android Binder IPC kernel driver built around
-a self-contained C++17 core and a thin C11 Linux Kernel Platform Abstraction
-Layer (builds minder.ko with MODULE_ALIAS("binder_linux")).
+Minder is an independent C++17 IPC kernel driver for Linux. It provides native
+/dev/minder* devices and the minder filesystem alongside /dev/binder* symlinks,
+a binder filesystem alias, and MODULE_ALIAS("binder_linux") for seamless
+compatibility with Waydroid and Android tools.
 
-This package provides the openSUSE Kernel Module Package (KMP) variants built
-against installed kernel flavours (including kernel-default and kernel-longterm
-on Tumbleweed) along with boot-time autoload and udev rules.
+This package builds openSUSE Kernel Module Packages (KMP) for installed kernel
+flavours (such as kernel-default and kernel-longterm) with boot autoload and
+udev symlink rules.
 
 %prep
 %autosetup -n minder-%{version}

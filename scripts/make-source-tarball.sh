@@ -24,6 +24,7 @@ COPY_ITEMS=(
 	core
 	pal
 	config
+	docs
 	packaging
 	scripts
 	tests

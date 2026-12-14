@@ -376,10 +376,20 @@ if [ -z "${DESTDIR}" ]; then
 		run_priv udevadm control --reload-rules >/dev/null 2>&1 || true
 	fi
 	if [ "${NO_LOAD}" -eq 0 ]; then
-		if command -v lsmod >/dev/null 2>&1 && lsmod | grep -qE '^minder\b'; then
+		if command -v lsmod >/dev/null 2>&1 && grep -qE '^minder\b' < <(lsmod 2>/dev/null || true); then
 			echo "Note: minder is currently loaded; run 'sudo modprobe -r minder && sudo modprobe minder' to reload."
 		elif command -v modprobe >/dev/null 2>&1; then
 			run_priv modprobe minder || run_priv modprobe binder_linux || true
+			if command -v udevadm >/dev/null 2>&1; then
+				run_priv udevadm trigger --subsystem-match=misc >/dev/null 2>&1 || true
+			fi
+			for pair in "minder:binder" "hwminder:hwbinder" "vndminder:vndbinder"; do
+				src_dev="${pair%%:*}"
+				dst_dev="${pair##*:}"
+				if [ -c "/dev/${src_dev}" ] && [ ! -e "/dev/${dst_dev}" ]; then
+					run_priv ln -s "${src_dev}" "/dev/${dst_dev}" || true
+				fi
+			done
 		fi
 	fi
 fi

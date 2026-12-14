@@ -5,7 +5,7 @@
 Name:           minder-dkms
 Version:        %{minder_version}
 Release:        1
-Summary:        Portable Android Binder IPC kernel module (Generic DKMS)
+Summary:        Minder portable C++17 IPC kernel module (Generic DKMS)
 License:        GPL-2.0-only
 Group:          System Environment/Kernel
 URL:            https://github.com/jimedranddotorg/minder
@@ -21,10 +21,10 @@ Conflicts:      anbox-modules-dkms
 Conflicts:      binder-dkms
 
 %description
-Distribution-agnostic DKMS RPM package for Minder, a portable out-of-tree
-Android Binder IPC kernel driver with a freestanding C++17 core and a C11 Linux
-Kernel PAL (builds minder.ko with MODULE_ALIAS("binder_linux")). Requires zero
-vendor-specific RPM macros.
+DKMS source package for Minder, an independent C++17 IPC kernel driver for
+Linux. Minder exposes native /dev/minder* nodes and the minder filesystem while
+providing /dev/binder* symlinks, a binder filesystem alias, and the
+binder_linux module alias so Android and container tools work out of the box.
 
 %prep
 %setup -q -n minder-%{version}

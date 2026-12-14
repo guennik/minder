@@ -287,7 +287,7 @@ static int minder_ctl_ioctl(struct cdev *dev, u_long cmd, caddr_t data,
 
 static struct cdevsw minder_ctl_cdevsw = {
 	.d_version = D_VERSION,
-	.d_name = "binder-control",
+	.d_name = "minder-control",
 	.d_ioctl = minder_ctl_ioctl,
 };
 
@@ -325,6 +325,9 @@ static int sysctl_minder_txns(SYSCTL_HANDLER_ARGS)
 static int minder_modevent(module_t mod, int type, void *data)
 {
 	static const char * const dev_names[3] = {
+		"minder", "hwminder", "vndminder"
+	};
+	static const char * const compat_names[3] = {
 		"binder", "hwbinder", "vndbinder"
 	};
 	struct sysctl_oid *root;
@@ -355,16 +358,20 @@ static int minder_modevent(module_t mod, int type, void *data)
 			if (make_dev_s(&args, &g_devs[i].cdev, "%s",
 				       dev_names[i]) != 0)
 				goto fail;
+			(void)make_dev_alias(g_devs[i].cdev, "%s",
+					     compat_names[i]);
 		}
 
 		g_ctl_dev = make_dev(&minder_ctl_cdevsw, 0, UID_ROOT,
-				     GID_WHEEL, 0600, "binder-control");
+				     GID_WHEEL, 0600, "minder-control");
+		if (g_ctl_dev)
+			(void)make_dev_alias(g_ctl_dev, "binder-control");
 
 		sysctl_ctx_init(&g_sysctl_ctx);
 		root = SYSCTL_ADD_NODE(&g_sysctl_ctx,
 				       SYSCTL_STATIC_CHILDREN(_debug),
 				       OID_AUTO, "minder", CTLFLAG_RW, 0,
-				       "Minder Binder IPC");
+				       "Minder IPC");
 		SYSCTL_ADD_U32(&g_sysctl_ctx, SYSCTL_CHILDREN(root), OID_AUTO,
 			       "debug_mask", CTLFLAG_RW,
 			       minder_get_debug_mask_ptr(), 0,
@@ -380,7 +387,7 @@ static int minder_modevent(module_t mod, int type, void *data)
 				NULL, 0, sysctl_minder_txns, "A",
 				"Active binder transactions");
 
-		printf("minder: C++17 Binder IPC driver loaded\n");
+		printf("minder: C++17 IPC driver loaded\n");
 		return 0;
 
 	case MOD_UNLOAD:
@@ -394,7 +401,7 @@ static int minder_modevent(module_t mod, int type, void *data)
 				minder_context_destroy(g_devs[i].ctx);
 		}
 		minder_core_exit();
-		printf("minder: C++17 Binder IPC driver unloaded\n");
+		printf("minder: C++17 IPC driver unloaded\n");
 		return 0;
 
 	default:

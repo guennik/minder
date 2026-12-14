@@ -39,7 +39,7 @@ else
 fi
 run_root install -D -m 0644 "${SRC_DIR}/config/99-minder.rules" /etc/udev/rules.d/99-minder.rules
 
-if dkms status -m "${PKG_NAME}" -v "${VERSION}" 2>/dev/null | grep -q "${PKG_NAME}"; then
+if grep -q "${PKG_NAME}" < <(dkms status -m "${PKG_NAME}" -v "${VERSION}" 2>/dev/null || true); then
 	run_root dkms remove "${PKG_NAME}/${VERSION}" --all || true
 fi
 
@@ -47,8 +47,18 @@ run_root dkms add -m "${PKG_NAME}" -v "${VERSION}"
 run_root dkms build -m "${PKG_NAME}" -v "${VERSION}"
 run_root dkms install -m "${PKG_NAME}" -v "${VERSION}"
 
-run_root modprobe minder || run_root modprobe binder_linux || true
 run_root udevadm control --reload-rules >/dev/null 2>&1 || true
+run_root modprobe minder || run_root modprobe binder_linux || true
+run_root udevadm trigger --subsystem-match=misc >/dev/null 2>&1 || true
+
+# Fallback compatibility symlinks on minimal/non-udev systems
+for pair in "minder:binder" "hwminder:hwbinder" "vndminder:vndbinder"; do
+	src_dev="${pair%%:*}"
+	dst_dev="${pair##*:}"
+	if [ -c "/dev/${src_dev}" ] && [ ! -e "/dev/${dst_dev}" ]; then
+		run_root ln -s "${src_dev}" "/dev/${dst_dev}" || true
+	fi
+done
 
 echo "Minder ${VERSION} installed."
 lsmod | grep -E '^(minder|binder_linux)' || true

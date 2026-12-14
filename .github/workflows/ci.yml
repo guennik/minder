@@ -156,3 +156,7 @@ jobs:
             echo "Expected tests/aidl_parcel.hpp missing from source tarball" >&2
             exit 1
           fi
+          if ! grep -q 'docs/AIDL\.md$' <<< "${tar_list}"; then
+            echo "Expected docs/AIDL.md missing from source tarball" >&2
+            exit 1
+          fi

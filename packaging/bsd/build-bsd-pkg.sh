@@ -170,8 +170,8 @@ EOF
 name: "minder-kmod"
 version: "${PKG_VER}"
 origin: "sysutils/minder-kmod"
-comment: "Minder C++17 Binder IPC kernel module for ${os_kind}"
-desc: "Clean-room freestanding C++17 Android Binder IPC kernel module (derived from Linux 7.3.7 binder) paired with a pure C11 ${os_kind} Kernel PAL. Ships compiled minder.ko and full kernel sources."
+comment: "Minder C++17 IPC kernel module for ${os_kind}"
+desc: "Minder is an independent C++17 IPC kernel driver for ${os_kind} (with /dev/binder* compatibility symlinks for Android and Waydroid tools). Includes the compiled minder.ko module and full kernel sources."
 maintainer: "James Ed Randson <jimedrand@disroot.org>"
 www: "https://github.com/jimedranddotorg/minder"
 prefix: "/usr/local"
@@ -232,11 +232,11 @@ install -d -m 0755 "${MOD_DIR}"
 install -m 0555 "${MOD_SRC}" "${MOD_DIR}/minder.kmod"
 echo "Installed ${MOD_DIR}/minder.kmod"
 echo "Load with: modload minder"
-echo "Create device nodes (using cmajor printed in dmesg):"
-echo "  mknod -m 0666 /dev/binder c <CMAJOR> 0"
-echo "  mknod -m 0666 /dev/hwbinder c <CMAJOR> 1"
-echo "  mknod -m 0666 /dev/vndbinder c <CMAJOR> 2"
-echo "  mknod -m 0600 /dev/binder-control c <CMAJOR> 3"
+echo "Create Minder device nodes and compatibility symlinks (using cmajor printed in dmesg):"
+echo "  mknod -m 0666 /dev/minder c <CMAJOR> 0 && ln -sf minder /dev/binder"
+echo "  mknod -m 0666 /dev/hwminder c <CMAJOR> 1 && ln -sf hwminder /dev/hwbinder"
+echo "  mknod -m 0666 /dev/vndminder c <CMAJOR> 2 && ln -sf vndminder /dev/vndbinder"
+echo "  mknod -m 0600 /dev/minder-control c <CMAJOR> 3 && ln -sf minder-control /dev/binder-control"
 EOF
 	chmod 0755 "${base_dir}/sbin/minder-netbsd-install"
 
@@ -349,14 +349,14 @@ cp -p "${SRC}/libminder_core.a" "${DST}/"
 
 echo "Staged OpenBSD pseudo-device sources and libminder_core.a into ${DST}"
 echo "Next: add ${DST}/files.minder to sys/conf/files, register cdev_minder_init,"
-echo "rebuild your kernel with 'pseudo-device minder', and create /dev/{binder,hwbinder,vndbinder,binder-control}."
+echo "rebuild your kernel with 'pseudo-device minder', create /dev/{minder,hwminder,vndminder,minder-control}, and symlink /dev/{binder,hwbinder,vndbinder,binder-control}."
 EOF
 	chmod 0755 "${base_dir}/sbin/minder-openbsd-integrate"
 
 	cat > "${META_DIR}/DESC" <<'EOF'
-Clean-room freestanding C++17 Android Binder IPC core archive
-(libminder_core.a) and OpenBSD pseudo-device C11 PAL sources.
-Run /usr/local/sbin/minder-openbsd-integrate to stage into /usr/src/sys/dev/minder/.
+Minder is an independent C++17 IPC driver archive (libminder_core.a)
+with OpenBSD pseudo-device C11 sources and legacy /dev/binder symlink support.
+Run /usr/local/sbin/minder-openbsd-integrate to stage it into /usr/src/sys/dev/minder/.
 EOF
 
 	{

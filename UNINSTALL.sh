@@ -13,12 +13,18 @@ run_root() {
 	fi
 }
 
-if lsmod | grep -qE '^minder\b'; then
+if grep -qE '^minder\b' < <(lsmod 2>/dev/null || true); then
 	run_root modprobe -r minder || true
 fi
 
+for compat_link in /dev/binder /dev/hwbinder /dev/vndbinder; do
+	if [ -L "${compat_link}" ] && [ ! -e "${compat_link}" ]; then
+		run_root rm -f "${compat_link}" || true
+	fi
+done
+
 if command -v dkms >/dev/null 2>&1; then
-	if dkms status -m "${PKG_NAME}" -v "${VERSION}" 2>/dev/null | grep -q "${PKG_NAME}"; then
+	if grep -q "${PKG_NAME}" < <(dkms status -m "${PKG_NAME}" -v "${VERSION}" 2>/dev/null || true); then
 		run_root dkms remove "${PKG_NAME}/${VERSION}" --all || true
 	fi
 fi

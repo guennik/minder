@@ -1,3 +1,11 @@
-# Allow unprivileged containers / Android runtimes (Waydroid, etc.) to open Binder nodes.
+# Primary Minder IPC nodes with legacy compatibility symlinks (/dev/binder -> minder, etc.)
+KERNEL=="minder", MODE="0666", SYMLINK+="binder"
+KERNEL=="hwminder", MODE="0666", SYMLINK+="hwbinder"
+KERNEL=="vndminder", MODE="0666", SYMLINK+="vndbinder"
+SUBSYSTEM=="misc", KERNEL=="minder", MODE="0666", SYMLINK+="binder"
+SUBSYSTEM=="misc", KERNEL=="hwminder", MODE="0666", SYMLINK+="hwbinder"
+SUBSYSTEM=="misc", KERNEL=="vndminder", MODE="0666", SYMLINK+="vndbinder"
+
+# Legacy direct names if explicitly overridden via module options
 KERNEL=="binder|hwbinder|vndbinder", MODE="0666"
 SUBSYSTEM=="misc", KERNEL=="binder|hwbinder|vndbinder", MODE="0666"

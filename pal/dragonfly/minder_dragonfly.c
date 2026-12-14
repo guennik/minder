@@ -329,7 +329,7 @@ static int minder_df_ctl_ioctl(struct dev_ioctl_args *ap)
 }
 
 static struct dev_ops minder_ctl_ops = {
-	{ "binder-control", 0, D_MPSAFE },
+	{ "minder-control", 0, D_MPSAFE },
 	.d_ioctl = minder_df_ctl_ioctl,
 };
 
@@ -367,6 +367,9 @@ static int sysctl_minder_txns(SYSCTL_HANDLER_ARGS)
 static int minder_modevent(module_t mod, int type, void *data)
 {
 	static const char * const dev_names[MINDER_DF_NUM_DEVS] = {
+		"minder", "hwminder", "vndminder"
+	};
+	static const char * const compat_names[MINDER_DF_NUM_DEVS] = {
 		"binder", "hwbinder", "vndbinder"
 	};
 	struct sysctl_oid *root;
@@ -393,17 +396,21 @@ static int minder_modevent(module_t mod, int type, void *data)
 			if (!g_devs[i].dev)
 				goto fail;
 			g_devs[i].dev->si_drv1 = &g_devs[i];
+			(void)make_dev_alias(g_devs[i].dev, "%s",
+					     compat_names[i]);
 		}
 
 		g_ctl_dev = make_dev(&minder_ctl_ops, MINDER_DF_NUM_DEVS,
 				     UID_ROOT, GID_WHEEL, 0600,
-				     "binder-control");
+				     "minder-control");
+		if (g_ctl_dev)
+			(void)make_dev_alias(g_ctl_dev, "binder-control");
 
 		sysctl_ctx_init(&g_sysctl_ctx);
 		root = SYSCTL_ADD_NODE(&g_sysctl_ctx,
 				       SYSCTL_STATIC_CHILDREN(_debug),
 				       OID_AUTO, "minder", CTLFLAG_RW, 0,
-				       "Minder Binder IPC");
+				       "Minder IPC");
 		SYSCTL_ADD_UINT(&g_sysctl_ctx, SYSCTL_CHILDREN(root), OID_AUTO,
 				"debug_mask", CTLFLAG_RW,
 				minder_get_debug_mask_ptr(), 0,
@@ -419,7 +426,7 @@ static int minder_modevent(module_t mod, int type, void *data)
 				NULL, 0, sysctl_minder_txns, "A",
 				"Active binder transactions");
 
-		kprintf("minder: C++17 Binder IPC driver loaded\n");
+		kprintf("minder: C++17 IPC driver loaded\n");
 		return 0;
 
 	case MOD_UNLOAD:

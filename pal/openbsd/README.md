@@ -43,8 +43,14 @@ This compiles `../../core/*.cpp` with `clang++ -std=gnu++17 -ffreestanding -fno-
 Replace `<MAJOR>` with the major number assigned to `cdev_minder_init` in `conf.c`:
 
 ```sh
-doas mknod -m 0666 /dev/binder         c <MAJOR> 0
-doas mknod -m 0666 /dev/hwbinder       c <MAJOR> 1
-doas mknod -m 0666 /dev/vndbinder      c <MAJOR> 2
-doas mknod -m 0600 /dev/binder-control c <MAJOR> 3
+doas mknod -m 0666 /dev/minder         c <MAJOR> 0
+doas mknod -m 0666 /dev/hwminder       c <MAJOR> 1
+doas mknod -m 0666 /dev/vndminder      c <MAJOR> 2
+doas mknod -m 0600 /dev/minder-control c <MAJOR> 3
+
+# Compatibility symlinks for legacy clients
+doas ln -sf minder         /dev/binder
+doas ln -sf hwminder       /dev/hwbinder
+doas ln -sf vndminder      /dev/vndbinder
+doas ln -sf minder-control /dev/binder-control
 ```

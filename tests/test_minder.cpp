@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR BSD-3-Clause)
 /*
- * Minder Binder IPC - Comprehensive Host C++17 Verification Suite
+ * Minder IPC - Comprehensive Host C++17 & AIDL Verification Suite
  */
 
 #include "aidl_parcel.hpp"
@@ -2286,7 +2286,7 @@ int main(int argc, char **argv)
 			g_verbose = false;
 	}
 	std::thread wd(watchdog_loop);
-	std::printf("Running Minder Binder IPC C++17 Test Suite (verbose=%d, watchdog=%ds)...\n",
+	std::printf("Running Minder IPC C++17 & AIDL Test Suite (verbose=%d, watchdog=%ds)...\n",
 		    g_verbose ? 1 : 0, kWatchdogSeconds);
 	RUN_TEST(test_uapi_abi);
 	RUN_TEST(test_range_allocator);

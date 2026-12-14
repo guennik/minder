@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Minder Binder IPC - binderfs Filesystem, features/, & binder_logs/
+ * Minder IPC - minderfs Filesystem (with binderfs compatibility symlinks & alias)
  */
 
 #define pr_fmt(fmt) "minder: " fmt
@@ -51,12 +51,14 @@ struct minder_binderfs_info {
 	struct minder_mount_opts mount_opts;
 	u32 device_count;
 	struct dentry *control_dentry;
+	struct dentry *compat_control_dentry;
 	struct dentry *proc_log_dir;
 };
 
 static dev_t g_binderfs_dev;
 static bool g_chrdev_allocated;
 static bool g_fs_registered;
+static bool g_compat_fs_registered;
 static DEFINE_IDA(g_binderfs_minors);
 struct minder_proc_log_entry {
 	struct list_head node;
@@ -69,8 +71,8 @@ static DEFINE_MUTEX(g_binderfs_minors_mutex);
 static DEFINE_MUTEX(g_proc_log_mutex);
 static LIST_HEAD(g_proc_log_entries);
 static struct dentry *g_active_proc_log_dir;
-static const char *g_devices_param = "binder,hwbinder,vndbinder";
-static char g_fs_name_buf[64] = "binder";
+static const char *g_devices_param = "minder,hwminder,vndminder";
+static char g_fs_name_buf[64] = "minder";
 
 static inline struct minder_binderfs_info *MINDER_SB(const struct super_block *sb)
 {
@@ -209,6 +211,48 @@ static struct dentry *minder_create_dir(struct dentry *parent, const char *name)
 	return d;
 }
 
+static struct dentry *minder_create_symlink(struct dentry *parent,
+					    const char *link_name,
+					    const char *target)
+{
+	struct inode *inode;
+	struct dentry *d = NULL;
+	char *dup;
+	int rc;
+
+	dup = kstrdup(target, GFP_KERNEL);
+	if (!dup)
+		return ERR_PTR(-ENOMEM);
+
+	inode = minder_make_inode(d_inode(parent)->i_sb, S_IFLNK | 0777);
+	if (!inode) {
+		kfree(dup);
+		return ERR_PTR(-ENOMEM);
+	}
+	inode->i_op = &simple_symlink_inode_operations;
+	inode->i_link = dup;
+	inode->i_size = strlen(dup);
+
+	rc = minder_attach_dentry_locked(parent, link_name, inode, false, &d);
+	if (rc != 0) {
+		/* iput() runs minder_evict_inode(), which frees inode->i_link */
+		iput(inode);
+		return ERR_PTR(rc);
+	}
+	return d;
+}
+
+static const char *minder_compat_symlink_for(const char *dev_name)
+{
+	if (strcmp(dev_name, "minder") == 0)
+		return "binder";
+	if (strcmp(dev_name, "hwminder") == 0)
+		return "hwbinder";
+	if (strcmp(dev_name, "vndminder") == 0)
+		return "vndbinder";
+	return NULL;
+}
+
 static int minder_binderfs_device_create(struct inode *ref_inode,
 					 struct minder_binderfs_device __user *userp,
 					 struct minder_binderfs_device *req)
@@ -289,6 +333,13 @@ static int minder_binderfs_device_create(struct inode *ref_inode,
 	if (rc != 0)
 		goto err_inode;
 
+	/* Expose legacy /dev/binderfs/{binder,hwbinder,vndbinder} as symlinks */
+	{
+		const char *compat = minder_compat_symlink_for(dev->name);
+		if (compat)
+			(void)minder_create_symlink(sb->s_root, compat, dev->name);
+	}
+
 	return 0;
 
 err_inode:
@@ -335,7 +386,8 @@ static const struct file_operations minder_ctl_fops = {
 static inline bool is_control_dentry(const struct dentry *dentry)
 {
 	struct minder_binderfs_info *info = MINDER_SB(dentry->d_sb);
-	return info && info->control_dentry == dentry;
+	return info && (info->control_dentry == dentry ||
+			info->compat_control_dentry == dentry);
 }
 
 static int minder_binderfs_rename(minder_idmap_t *idmap,
@@ -371,6 +423,12 @@ static void minder_evict_inode(struct inode *inode)
 	struct minder_binderfs_info *info = MINDER_SB(inode->i_sb);
 
 	clear_inode(inode);
+
+	if (S_ISLNK(inode->i_mode)) {
+		kfree(inode->i_link);
+		inode->i_link = NULL;
+		return;
+	}
 
 	if (!S_ISCHR(inode->i_mode) || !dev)
 		return;
@@ -529,9 +587,10 @@ static int minder_init_logs(struct super_block *sb)
 	struct minder_binderfs_info *info = MINDER_SB(sb);
 	struct dentry *root, *d, *proc_dir;
 
-	root = minder_create_dir(sb->s_root, "binder_logs");
+	root = minder_create_dir(sb->s_root, "minder_logs");
 	if (IS_ERR(root))
 		return PTR_ERR(root);
+	(void)minder_create_symlink(sb->s_root, "binder_logs", "minder_logs");
 
 	d = minder_create_file(root, "stats", &minder_log_stats_fops, NULL);
 	if (IS_ERR(d))
@@ -603,7 +662,7 @@ static int minder_ctl_create(struct super_block *sb)
 	dev->binderfs_inode = inode;
 	inode->i_private = dev;
 
-	dentry = d_alloc_name(sb->s_root, "binder-control");
+	dentry = d_alloc_name(sb->s_root, "minder-control");
 	if (!dentry) {
 		rc = -ENOMEM;
 		goto err_inode;
@@ -616,6 +675,14 @@ static int minder_ctl_create(struct super_block *sb)
 	d_add(dentry, inode);
 #endif
 	dput(dentry);
+
+	{
+		struct dentry *compat_ctl =
+			minder_create_symlink(sb->s_root, "binder-control",
+					      "minder-control");
+		if (!IS_ERR(compat_ctl))
+			info->compat_control_dentry = compat_ctl;
+	}
 	return 0;
 
 err_inode:
@@ -835,7 +902,18 @@ static void minder_kill_sb(struct super_block *sb)
 }
 
 static struct file_system_type minder_fs_type = {
+	.owner = THIS_MODULE,
 	.name = g_fs_name_buf,
+	.init_fs_context = minder_init_fs_context,
+	.parameters = minder_fs_parameters,
+	.kill_sb = minder_kill_sb,
+	.fs_flags = FS_USERNS_MOUNT,
+};
+
+/* Compatibility filesystem alias so `mount -t binder ... /dev/binderfs` keeps working */
+static struct file_system_type minder_compat_fs_type = {
+	.owner = THIS_MODULE,
+	.name = "binder",
 	.init_fs_context = minder_init_fs_context,
 	.parameters = minder_fs_parameters,
 	.kill_sb = minder_kill_sb,
@@ -854,14 +932,14 @@ int minder_binderfs_init(const char *fs_name, const char *devices_param)
 	rc = alloc_chrdev_region(&g_binderfs_dev, 0, MINDER_BINDERFS_MAX_MINOR,
 				 g_fs_name_buf);
 	if (rc != 0) {
-		pr_warn("alloc_chrdev_region failed (%d); binderfs disabled\n", rc);
+		pr_warn("alloc_chrdev_region failed (%d); minderfs disabled\n", rc);
 		return 0;
 	}
 	g_chrdev_allocated = true;
 
 	rc = register_filesystem(&minder_fs_type);
 	if (rc == -EBUSY) {
-		pr_info("filesystem '%s' already owned by built-in binder; load with fs_name=minder to enable binderfs\n",
+		pr_info("filesystem '%s' already registered; skipping primary minderfs\n",
 			g_fs_name_buf);
 		unregister_chrdev_region(g_binderfs_dev, MINDER_BINDERFS_MAX_MINOR);
 		g_chrdev_allocated = false;
@@ -875,11 +953,25 @@ int minder_binderfs_init(const char *fs_name, const char *devices_param)
 		return 0;
 	}
 	g_fs_registered = true;
+
+	if (strcmp(g_fs_name_buf, "binder") != 0) {
+		rc = register_filesystem(&minder_compat_fs_type);
+		if (rc == 0) {
+			g_compat_fs_registered = true;
+		} else if (rc == -EBUSY) {
+			pr_info("compat filesystem 'binder' already owned by kernel; primary '%s' active\n",
+				g_fs_name_buf);
+		}
+	}
 	return 0;
 }
 
 void minder_binderfs_exit(void)
 {
+	if (g_compat_fs_registered) {
+		unregister_filesystem(&minder_compat_fs_type);
+		g_compat_fs_registered = false;
+	}
 	if (g_fs_registered) {
 		unregister_filesystem(&minder_fs_type);
 		g_fs_registered = false;

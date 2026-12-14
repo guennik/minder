@@ -438,7 +438,7 @@ MODULE(MODULE_CLASS_DRIVER, minder, NULL);
 static int minder_modcmd(modcmd_t cmd, void *arg)
 {
 	static const char * const dev_names[MINDER_NB_NUM_DEVS] = {
-		"binder", "hwbinder", "vndbinder"
+		"minder", "hwminder", "vndminder"
 	};
 	devmajor_t bmajor = NODEVMAJOR;
 	devmajor_t cmajor = NODEVMAJOR;
