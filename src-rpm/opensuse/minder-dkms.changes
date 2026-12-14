@@ -1,4 +1,17 @@
 -------------------------------------------------------------------
+Mon Dec 14 04:10:00 UTC 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
+
+- Switch primary device and filesystem naming to /dev/minder* and minder with
+  automatic /dev/binder* udev symlinks, VFS symlinks, and binder fs alias
+- Fix page_range shrinker in_use tracking, sleep-in-atomic vm_insert_page
+  locking, trylock ordering, and page_range_destroy synchronization
+- Add ARM64 BTI landing-pad validation and Clang KCFI (__nocfi) support
+  alongside x86-64 CET/IBT hardening, plus Clang auto-detection in dkms.conf
+- Fix binderfs compat_ioctl, ipc_ns ref leak, proc_log unmount lifetime,
+  user-namespace UID mapping, condvar wakeups, and core atomic exchanges
+- Add Android 10-17 AIDL UAPI constants and package docs/AIDL.md
+
+-------------------------------------------------------------------
 Sun Dec 13 18:00:00 UTC 2026 - James "Jim" Ed Randson <jimedrand@disroot.org>
 
 - Add Obsoletes: binder-dkms < %{version} to supersede retired binder-dkms

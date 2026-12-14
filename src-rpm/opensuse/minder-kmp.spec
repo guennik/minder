@@ -76,7 +76,7 @@ install -D -m 0644 source/config/99-minder.rules "%{buildroot}%{_udevrulesdir}/9
 
 %files
 %license source/LICENSE
-%doc source/README.md
+%doc source/README.md source/docs/AIDL.md
 %dir %{_modulesloaddir}
 %{_modulesloaddir}/minder.conf
 %{_udevrulesdir}/99-minder.rules

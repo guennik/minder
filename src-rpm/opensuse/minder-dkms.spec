@@ -66,7 +66,7 @@ BUILT_MODULE_NAME[0]="minder"
 DEST_MODULE_LOCATION[0]="/updates/dkms"
 AUTOINSTALL="yes"
 REMAKE_INITRD="yes"
-MAKE[0]="make KDIR=${kernel_source_dir} modules"
+MAKE[0]="if grep -q '^CONFIG_CC_IS_CLANG=y' ${kernel_source_dir}/.config ${kernel_source_dir}/include/config/auto.conf 2>/dev/null; then make KDIR=${kernel_source_dir} LLVM=1 modules; else make KDIR=${kernel_source_dir} modules; fi"
 CLEAN="make KDIR=${kernel_source_dir} clean"
 EOF
 
@@ -201,7 +201,7 @@ fi
 
 %files
 %license LICENSE
-%doc README.md
+%doc README.md docs/AIDL.md
 %{_dkms_src}/
 %dir %{_libexecdir}/dkms
 %{_libexecdir}/dkms/minder-dkms-rebuild
