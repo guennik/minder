@@ -101,9 +101,10 @@ Minder runs natively on BSD kernels, creating `/dev/minder*` devices and `/dev/b
 | **NetBSD** | `cd pal/netbsd && make && modload ./minder.kmod` | Install the `.tgz` archive with `pkg_add` |
 | **OpenBSD** | Static kernel integration — see [pal/openbsd/README.md](pal/openbsd/README.md) | Package includes an integration helper; see [pal/openbsd/README.md](pal/openbsd/README.md) |
 
-## AIDL Guide and Running Tests
+## AIDL Guide, Wiki, and Running Tests
 
-Read **[docs/AIDL.md](docs/AIDL.md)** to see how to write C++17 AIDL services with `AidlParcel` or run existing Android 10–17 AIDL binaries on top of Minder.
+- **[Minder Wiki](wiki/Home.md)** (and the [GitHub Wiki tab](https://github.com/jimedranddotorg/minder/wiki)) — Beginner-friendly explanations, Linux & BSD setup, Waydroid/container guides, architecture internals, and porting docs.
+- **[docs/AIDL.md](docs/AIDL.md)** — Quick guide to writing C++17 AIDL services with `AidlParcel` or running Android 10–17 AIDL binaries on Minder.
 
 You can test the entire core engine and AIDL protocol in userspace without loading a kernel module:
 
@@ -122,6 +123,7 @@ make test-clang  # Verbose suite compiled with Clang++
 | [pal/](pal/) | Platform adapters for Linux, FreeBSD, DragonFly, NetBSD, OpenBSD, and userspace |
 | [tests/](tests/) | Verbose userspace test suite and the `AidlParcel` C++17 helper |
 | [docs/](docs/) | Developer guides, starting with [docs/AIDL.md](docs/AIDL.md) |
+| [wiki/](wiki/) | Source pages for the Minder GitHub Wiki (auto-synced via GitHub Actions) |
 | [config/](config/) | Boot-time module autoload config and udev symlink rules |
 | [packaging/](packaging/) | Hybrid tarball installer and BSD package builders |
 | [src-rpm/](src-rpm/) | RPM `.spec` files for openSUSE, Mandriva-family, PCLinuxOS, and generic distros |

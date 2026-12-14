@@ -1,0 +1,67 @@
+name: Sync GitHub Wiki
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'wiki/**'
+      - '.github/workflows/wiki-sync.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync-wiki:
+    name: Publish wiki/ to GitHub Wiki
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync wiki/ markdown to repository wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA7: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          wiki_url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git"
+
+          if ! git ls-remote "${wiki_url}" >/dev/null 2>&1; then
+            {
+              echo "### One-Time GitHub Wiki Bootstrap Needed"
+              echo ""
+              echo "GitHub enables the Wiki tab via API, but only provisions \`${REPO}.wiki.git\` after the first page is saved once in the web UI:"
+              echo ""
+              echo "1. Open **https://github.com/${REPO}/wiki/_new**"
+              echo "2. Leave the default title (\`Home\`), type any character in the body, and click **Save Page**."
+              echo "3. Re-run this **Sync GitHub Wiki** workflow (or push to \`wiki/\`) — all pages in \`wiki/\` will publish automatically!"
+            } | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          work_dir="$(mktemp -d)"
+          git clone "${wiki_url}" "${work_dir}/wiki-repo"
+
+          find "${work_dir}/wiki-repo" -maxdepth 1 -type f -name '*.md' -delete
+          cp -a wiki/*.md "${work_dir}/wiki-repo/"
+
+          cd "${work_dir}/wiki-repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "GitHub Wiki is already up to date with wiki/."
+            rm -rf "${work_dir}"
+            exit 0
+          fi
+
+          git commit -m "docs(wiki): sync from ${SHA7:0:7}"
+          git push origin HEAD
+          rm -rf "${work_dir}"
+          echo "Published $(ls -1 "${GITHUB_WORKSPACE}/wiki/"*.md | wc -l) wiki pages to https://github.com/${REPO}/wiki"

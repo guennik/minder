@@ -112,6 +112,40 @@ jobs:
               print("YAML_OK:", p)
           PY
 
+      - name: Validate Wiki pages, ASCII-only diagrams, and internal links
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, sys
+
+          wiki_files = sorted(glob.glob("wiki/*.md"))
+          slugs = {os.path.splitext(os.path.basename(p))[0] for p in wiki_files}
+          for req in ("Home", "_Sidebar", "_Footer"):
+              if req not in slugs:
+                  sys.exit(f"Missing required wiki file: wiki/{req}.md")
+
+          sidebar_text = open("wiki/_Sidebar.md", "r", encoding="utf-8").read()
+          sidebar_targets = set(re.findall(r"\[[^\]]+\]\(([^)#\s]+)\)", sidebar_text))
+
+          link_re = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+          for path in wiki_files:
+              name = os.path.splitext(os.path.basename(path))[0]
+              text = open(path, "r", encoding="utf-8").read()
+              if not text.strip():
+                  sys.exit(f"Empty wiki page: {path}")
+              if re.search(r"^```\s*mermaid\b", text, flags=re.MULTILINE | re.IGNORECASE):
+                  sys.exit(f"Forbidden mermaid block in {path} (use ASCII diagrams only)")
+              for raw_target in link_re.findall(text):
+                  if raw_target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  slug = raw_target.split("#", 1)[0]
+                  if slug not in slugs:
+                      sys.exit(f"Broken internal wiki link '{raw_target}' in {path}")
+              if name not in ("_Sidebar", "_Footer") and name not in sidebar_targets:
+                  sys.exit(f"Wiki page '{name}' is not listed in wiki/_Sidebar.md")
+
+          print(f"WIKI_OK: validated {len(wiki_files)} pages and all internal links")
+          PY
+
       - name: Validate RPM spec files
         run: |
           set -euo pipefail
